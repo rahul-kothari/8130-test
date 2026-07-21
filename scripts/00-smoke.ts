@@ -1,6 +1,8 @@
-// Toolchain sanity check, not an experiment. Proves: viem fork imports resolve,
-// Vibenet accepts a type-0x79 tx, the hosted payer co-signs, receipts carry
-// phase statuses. Re-run at the start of every session (Vibenet is ephemeral).
+// Toolchain sanity check, not an experiment. Exercises: viem fork imports
+// resolve, the hosted payer co-signs, and a type-0x79 tx is attempted end to
+// end. NOTE: Vibenet currently rejects the broadcast ("transaction type not
+// supported" / "can't process AA_TX_TYPE yet") — see FEEDBACK.md. Re-run at the
+// start of every session (Vibenet is ephemeral) to detect when that changes.
 import { parseEther } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {

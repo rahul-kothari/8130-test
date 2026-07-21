@@ -5,8 +5,9 @@ feedback for the Base team. Two demos + a written feedback doc.
 
 ## Status
 
-> Currently in: **between tasks — next task starts only on Rahul's explicit go**
-> Native 0x79 path BLOCKED devnet-side — see FEEDBACK.md.
+> Currently in: **PAUSED — repo cleaned & presentable; next task starts only on Rahul's explicit go**
+> Native 0x79 path BLOCKED devnet-side (Vibenet rejects AA_TX_TYPE) — see FEEDBACK.md.
+> A background probe monitors for re-enablement.
 > Vibenet currently rejects AA_TX_TYPE at RPC + payer ("can't process AA_TX_TYPE
 > yet"); chain incarnation ~1 day old. Legacy + EIP-7702 type-4 txs work.
 > A probe monitor is watching for re-enablement. EOA_MAIN (.env) is funded and
