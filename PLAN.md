@@ -15,7 +15,8 @@ feedback for the Base team. Two demos + a written feedback doc.
       smoke correctly fails at broadcast until devnet re-enables 0x79
 - [ ] A1 — Upgrade funded EOA in place
 - [ ] A2 — Key rotation + root-key attack ⭐
-- [ ] B2 — Incompatibility gauntlet + matrix ⭐
+- [~] B2 — Incompatibility gauntlet + matrix ⭐ (round 1 done: plain +
+      7702-delegated EOA states; 8130-native states pending devnet)
 - [ ] A3 — Quasi-multi-sig + Safe desk comparison
 - [ ] A4 — DeFi session-key policies + griefing test
 - [ ] B1 — Vault UX: legacy vs sponsored batch

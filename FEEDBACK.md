@@ -45,3 +45,28 @@ npm + node v24, macOS.
   Docs/status don't reflect it. Suggestions: a status endpoint (or banner on
   vibes.base.org) showing whether AA_TX_TYPE is enabled, and reset
   announcements in the Telegram.
+
+## 2026-07-21 — Compat gauntlet, round 1 (states testable without 0x79)
+
+Real transactions against `CompatGauntlet` (0xb9953aFB…23AA on Vibenet), one
+tx per pattern per account state:
+
+| account state | tx.origin == msg.sender | code.length == 0 | 0xef0100-aware gate | tx.origin auth(self) | transfer() refund | once per block |
+|---|---|---|---|---|---|---|
+| plain EOA | PASS | PASS | PASS | PASS | PASS | PASS |
+| 7702-delegated EOA (→ DefaultAccount) | PASS | **REVERT** | PASS | PASS | PASS | PASS |
+
+Observations:
+- The predicted "my account upgraded and my favorite dapp broke" cell is real:
+  the only pattern that rejects an upgraded EOA today is the strict
+  `code.length == 0` gate (old OZ `isContract` idiom). The `0xef0100`-aware
+  variant fixes it.
+- **Positive:** `payable(msg.sender).transfer()` (2300-gas stipend) succeeds
+  against DefaultAccount-delegated code — its receive path fits the stipend.
+  Many smart wallets fail this; worth keeping as a compat guarantee.
+- A2 preview: after 7702 delegation the ORIGINAL key still fully controls the
+  account via legacy type-2 txs (expected at protocol level). The open A2
+  question remains whether 8130 config revocation can neuter it.
+- Pending devnet 0x79 re-enablement: implicit-actor state, fresh CREATE2 state,
+  sponsored mode (tx.origin under payer), native batching patterns, ecrecover/
+  permit-after-rotation, receipt phase semantics.
