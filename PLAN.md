@@ -5,7 +5,8 @@ feedback for the Base team. Two demos + a written feedback doc.
 
 ## Status
 
-> Currently in: **B2 prep (native 0x79 path BLOCKED devnet-side — see FEEDBACK.md)**
+> Currently in: **between tasks — next task starts only on Rahul's explicit go**
+> Native 0x79 path BLOCKED devnet-side — see FEEDBACK.md.
 > Vibenet currently rejects AA_TX_TYPE at RPC + payer ("can't process AA_TX_TYPE
 > yet"); chain incarnation ~1 day old. Legacy + EIP-7702 type-4 txs work.
 > A probe monitor is watching for re-enablement. EOA_MAIN (.env) is funded and
@@ -15,8 +16,7 @@ feedback for the Base team. Two demos + a written feedback doc.
       smoke correctly fails at broadcast until devnet re-enables 0x79
 - [ ] A1 — Upgrade funded EOA in place
 - [ ] A2 — Key rotation + root-key attack ⭐
-- [~] B2 — Incompatibility gauntlet + matrix ⭐ (round 1 done: plain +
-      7702-delegated EOA states; 8130-native states pending devnet)
+- [ ] B2 — Incompatibility gauntlet + matrix ⭐
 - [ ] A3 — Quasi-multi-sig + Safe desk comparison
 - [ ] A4 — DeFi session-key policies + griefing test
 - [ ] B1 — Vault UX: legacy vs sponsored batch
