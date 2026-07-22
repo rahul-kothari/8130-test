@@ -71,7 +71,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
   us a full day of misdiagnosis (see FEEDBACK.md 2026-07-22). Then re-run the smoke
   test (`npm run smoke`).
 * Design doc + phase status checklist: PLAN.md (keep the Status section current).
-* As you run into issues or find places of improvement, write feedback for the Base team: FEEDBACK.md (append as they happen).
+* As you run into issues or find places of improvement, write feedback for the Base team: FEEDBACK.md (append as they happen). Write based on rest of the feedback file has been written. be succinct and write like me. 
+* Always show `console.log` outputs to Rahul.
 * **Work interactively: ONE task at a time.** Explain what we're about to do and why before doing it, show and discuss the result after, and do NOT start the next task until Rahul explicitly says to move on. No autonomous multi-phase sprints. aLSO EXPLAIN what + HOW you did what you did. 
 * **Always show the actual console.log / script output** in the chat when running anything — paste the real terminal output verbatim, don't just summarize or describe it. Rahul is here to see what actually happens.
 * **on issues.** Very clearly flag you ran into an issue and use your judgmenet if you should stop or continune. But in no circumstances will you skip the task to the next one just because you think you are blocked. Simply report it immediately - if you not investigate around it, work around it - report those clearly. Just DONT pivot to other work until Rahul says continue. The issue itself is the learning moment — don't steamroll past it.
