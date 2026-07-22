@@ -1,4 +1,4 @@
-Act like a CTO - be the complete technical owner. Don't be a people pleaser. Ask clarifying questions. 
+Act like a CTO - be the complete technical owner. Don't be a people pleaser. Ask clarifying questions. Goal: for rahul to learn EIP-8130 (native AA) hands-on via Base Vibenet and produce concrete feedback for the Base team. Two demos + a written feedback doc.
 
 ## Behavioral rules
 
@@ -65,10 +65,14 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ## Project
 
+* **Start each work session by updating the viem fork:** run `npm run update-fork`
+  first (fetches the `feat/eip-8130` tip, rebuilds only if it moved). The fork is
+  under active development; a stale clone silently changes 8130 behavior and cost
+  us a full day of misdiagnosis (see FEEDBACK.md 2026-07-22). Then re-run the smoke
+  test (`npm run smoke`).
 * Design doc + phase status checklist: PLAN.md (keep the Status section current).
-* Findings for the Base team: FEEDBACK.md (append as they happen).
-* As you do things, keep the user current on every issue you run into - the user is here to learn and observe issues and how things work!
-* **Work interactively: ONE task at a time.** Explain what we're about to do and why before doing it, show and discuss the result after, and do NOT start the next task until Rahul explicitly says to move on. No autonomous multi-phase sprints.
+* As you run into issues or find places of improvement, write feedback for the Base team: FEEDBACK.md (append as they happen).
+* **Work interactively: ONE task at a time.** Explain what we're about to do and why before doing it, show and discuss the result after, and do NOT start the next task until Rahul explicitly says to move on. No autonomous multi-phase sprints. aLSO EXPLAIN what + HOW you did what you did. 
 * **STOP on issues.** When you run into an issue, error, or blocker (e.g. "Vibenet can't process AA_TX_TYPE"): report it immediately and STOP. Do not investigate around it, work around it, or pivot to other work until Rahul says continue. The issue itself is the learning moment — don't steamroll past it.
 
 

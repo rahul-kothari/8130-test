@@ -5,16 +5,15 @@ feedback for the Base team. Two demos + a written feedback doc.
 
 ## Status
 
-> Currently in: **PAUSED — repo cleaned & presentable; next task starts only on Rahul's explicit go**
-> Native 0x79 path BLOCKED devnet-side (Vibenet rejects AA_TX_TYPE) — see FEEDBACK.md.
-> A background probe monitors for re-enablement.
-> Vibenet currently rejects AA_TX_TYPE at RPC + payer ("can't process AA_TX_TYPE
-> yet"); chain incarnation ~1 day old. Legacy + EIP-7702 type-4 txs work.
-> A probe monitor is watching for re-enablement. EOA_MAIN (.env) is funded and
-> 7702-delegated to DefaultAccount.
+> Currently in: **Phase 0 DONE ✓ — smoke passes end to end. Awaiting go for A1.**
+> Day-1 "devnet can't process AA_TX_TYPE" was a MISDIAGNOSIS: the fork build was
+> stale. Real chain: admin was forced into nonce-free mode, whose 10s expiry lost
+> to Vibenet clock skew → misleading "transaction type not supported". Fork tip
+> `467aeee` ("admin actors may use ordered nonces") + explicit `nonceKey: 0n`
+> fixes it. 0x79 works on the public RPC.
 
-- [x] 0 — Scaffold + smoke test (npm + viem fork + foundry + Vibenet) — done;
-      smoke correctly fails at broadcast until devnet re-enables 0x79
+- [x] 0 — Scaffold + smoke test (npm + viem fork + foundry + Vibenet) — PASSES:
+      0x79 create+batch lands, account deploys (45-byte ERC-1167 proxy)
 - [ ] A1 — Upgrade funded EOA in place
 - [ ] A2 — Key rotation + root-key attack ⭐
 - [ ] B2 — Incompatibility gauntlet + matrix ⭐

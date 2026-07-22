@@ -24,24 +24,33 @@ npm + node v24, macOS.
   npm users are locked out. Workaround we used: shallow-clone the fork, build
   with `npx pnpm`, `npm pack` the package, install the tarball. Publishing a
   prebuilt tarball or scoped package would remove this wall entirely.
-- **Skill-file / docs API drift:** the agent skill doc shows
-  `newSmartAccount8130({ signer: key.k1("0x…privateKey") })`, but in the fork
-  `key.k1()` takes an **address** and builds an actor identity, not a signer —
-  the real call is `newSmartAccount8130({ signer: privateKeyToAccount(pk) })`.
-  First-run experience fails with an opaque `pad()` TypeError.
 
-## 2026-07-21 — Vibenet currently cannot process AA_TX_TYPE (0x79) at all ⚠️
+## 2026-07-22 — Nonce-free expiry + a badly misleading error ⚠️
 
-- Public RPC rejects broadcast: `eth_sendRawTransaction` → `-32003
-  transaction type not supported`.
-- Hosted payer (mode "send") confirms server-side: *"Broadcasting is disabled
-  (the devnet can't process AA_TX_TYPE yet)"*.
-- Yet all 8130 system contracts ARE deployed (AccountConfiguration,
-  DefaultAccount, PolicyManager all have code), and docs say "live today".
-- Chain head was ~block 41,660 at ~2s blocks ⇒ this incarnation is ~1 day old.
-  Sampled recent blocks contain only `0x7e` deposit txs — zero user txs, zero
-  `0x79` ever.
-- Read: the devnet reset came back up with native AA ingestion disabled.
-  Docs/status don't reflect it. Suggestions: a status endpoint (or banner on
-  vibes.base.org) showing whether AA_TX_TYPE is enabled, and reset
-  announcements in the Telegram.
+Context: a self-paid `newSmartAccount8130` create+batch failed for ~a day with
+`transaction type not supported`, which read as "the devnet can't process
+`AA_TX_TYPE`." It was neither of those. Two distinct, actionable issues:
+
+- **`transaction type not supported` is a dangerously misleading error for an
+  *expired* transaction.** A nonce-free (expiring) `0x79` tx whose `expiry` has
+  already lapsed by the time the node validates it is rejected with this exact
+  string — identical to what a node that genuinely doesn't support the tx type
+  would return. This cost a full day of misdiagnosis (we concluded native AA was
+  disabled devnet-wide). Please return a distinct, accurate error for the
+  expired case (e.g. "transaction expired: expiry N < block timestamp M").
+
+- **The default nonce-free expiry window (`nonceFreeMaxExpiryWindow = 10s`) is
+  too tight for Vibenet's clock skew.** The chain head ran ~60s ahead of the
+  local machine clock, so a tx signed with `expiry = localNow + 10s` was *born
+  already-expired* (observed: expiry `09:56:58Z` vs chain head `09:58:01Z`).
+  Restricted actors — notably session keys authorized as `POLICY` without the
+  `NONCE` bit — are *forced* into nonce-free mode, so they will hit this even
+  when an admin owner can avoid it via ordered nonces. Suggestions: widen the
+  default window, derive `expiry` from the chain clock rather than local time,
+  and/or surface the skew.
+
+Note (self-inflicted, not a Base bug, logged for completeness): our fork clone
+had gone stale (shallow clone, commit `ca4c291`), which forced admin actors into
+nonce-free mode. Branch tip `467aeee` ("admin actors may use ordered nonces")
+plus an explicit `nonceKey: 0n` resolves it. Lesson baked into our workflow:
+re-fetch/rebuild the fork at the start of each work session (`npm run update-fork`).

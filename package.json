@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Hands-on POC for EIP-8130 native account abstraction on Base Vibenet",
   "scripts": {
+    "update-fork": "bash scripts/update-fork.sh",
     "smoke": "node scripts/00-smoke.ts"
   },
   "keywords": [],
