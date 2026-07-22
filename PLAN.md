@@ -14,13 +14,18 @@ feedback for the Base team. Two demos + a written feedback doc.
 
 - [x] 0 — Scaffold + smoke test (npm + viem fork + foundry + Vibenet) — PASSES:
       0x79 create+batch lands, account deploys (45-byte ERC-1167 proxy)
-- [ ] A1 — Upgrade funded EOA in place
+- [x] A1 — Upgrade funded EOA in place — DONE via TWO-STEP (scripts/a1-upgrade-in-place.ts).
+      Address unchanged; tx1 delegates (code→0xef0100…), tx2 batches 3 transfers (all land).
+      One-tx delegate+execute reverts; estimateGas8130 false-rejects (skip it, fixed
+      gas). 3 findings logged. A2 subject = UPGRADED_EOA_* in .env (0x4Eca3e70…).
 - [ ] A2 — Key rotation + root-key attack ⭐
 - [ ] B2 — Incompatibility gauntlet + matrix ⭐
 - [ ] A3 — Quasi-multi-sig + Safe desk comparison
 - [ ] A4 — DeFi session-key policies + griefing test
 - [ ] B1 — Vault UX: legacy vs sponsored batch
 - [ ] A5 — Cross-chain probe (chainId 0, 4337 fallback)
+- [ ] SEC — Security capstone (LAST): attack vectors vs plain 7702; can an 8130
+      account match a 1-of-1 Safe? (synthesizes A2 + A3)
 
 Findings log: [FEEDBACK.md](FEEDBACK.md). Package manager: npm (no bun/yarn on
 this machine); node v24 runs TS natively.
@@ -74,6 +79,46 @@ Skill file with code patterns: `build-with-viem-eip8130.md`.
 - Use same address on Base Sepolia via raw EOA + the 4337
   `BackwardsCompatible4337Account` fallback (`register8130Chains`); document the seam:
   what works, what silently differs.
+
+---
+
+## Security capstone (— synthesizes A2 + A3)
+
+The payoff question: is an 8130 account actually *safe*, and how does its attack
+surface compare to plain EIP-7702 and to a 1-of-1 Safe?
+
+### SEC.1 Attack-surface table — plain 7702 vs 8130-upgraded EOA vs fresh 8130 account
+this has be to assesed for both upgrading an eoa to 8130 vs create a new with 2 signers
+Mark each vector mitigated / partial / not-addressed across the three shapes:
+- **Raw-key re-delegation** — the address's secp256k1 key signs a fresh type-4
+  authorization, re-pointing code away from the 8130 impl (A2 tests this live).
+- **Malicious / buggy implementation** — delegated code runs in the account's
+  own storage; impl rug or upgrade.
+- **Storage-collision / re-init** — a second delegation or init overwriting actor config.
+- **Sponsored-init front-running** — someone lands the create/delegate first, or griefs via the payer.
+- **Cross-chain replay** — a `chainId 0` actor change / 7702 auth replayed onto a chain where the account is still bare.
+- **Sweeper bots** — the classic 7702 "delegate + drain in one bundle" hazard.
+- **Allowance residue** — pre-upgrade token approvals still live post-upgrade.
+Columns: `plain 7702` · `8130-upgraded EOA` · `fresh 8130 CREATE2 account`.
+
+### SEC.2 Can 8130 match a 1-of-1 Safe?
+A 1-of-1 Safe's safety rests on three things: the account address has **no native
+private key** (it's a contract), the single controlling key is **separable and
+rotatable** without changing the address, and there is **no protocol-level bypass
+of the wallet's own auth** (revocation is final).
+- **Thesis to test:** an **upgraded EOA can NOT** match this — its original
+  secp256k1 key is a permanent protocol-level root via 7702 re-delegation, so
+  revoking that actor is not final (A2 is the proof). A **fresh 8130 smart
+  account** (`newSmartAccount8130`, CREATE2 — no EOA key exists for that address)
+  **can** match it: single admin actor, rotatable, no root key, plus `lockCall` +
+  unlock-delay as a recovery/timelock primitive a Safe lacks natively.
+- **Verify empirically:** on a fresh 8130 account, rotate the sole admin to a new
+  key, revoke the old, then try to act with the old key — via a raw `0x79` sig
+  AND any 7702 path (must be impossible: no private key backs a CREATE2 address).
+  Contrast directly with the A2 result on the upgraded EOA.
+- **Deliverable:** verdict + mechanism + the SEC.1 table, as the security section
+  of the Base feedback — bottom line: *"for Safe-equivalent safety, mint a fresh
+  8130 account; upgrading an EOA in place keeps a permanent 7702 backdoor."*
 
 ---
 

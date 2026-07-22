@@ -54,3 +54,44 @@ had gone stale (shallow clone, commit `ca4c291`), which forced admin actors into
 nonce-free mode. Branch tip `467aeee` ("admin actors may use ordered nonces")
 plus an explicit `nonceKey: 0n` resolves it. Lesson baked into our workflow:
 re-fetch/rebuild the fork at the start of each work session (`npm run update-fork`).
+
+## 2026-07-22 — Upgrading a bare EOA (A1): two footguns
+
+Trying to upgrade a funded bare EOA in place: one `0x79` tx carrying
+`accountChanges: [account.delegate(DefaultAccount)]` + a batched ETH sweep.
+
+- **`receipt.status: 0x0` hides an account-change that actually applied.** In
+  one run the tx reverted (`status 0x0`), yet the EIP-7702 delegation *stuck* —
+  code at the address afterward was `0xef0100…58da…` (the designator), while the
+  batched sweep did not execute. So account-changes (delegation) and call-phase
+  execution have **independent** success, and the top-level `receipt.status`
+  reflects only the calls. A naive integrator watching `receipt.status` alone
+  would conclude "nothing happened" when their account was in fact upgraded.
+  Please surface per-change status (delegation/config applied?) distinctly from
+  call-phase status, and don't let a reverted call flip the top-level status to
+  `0x0` while a change silently persists.
+
+- **Delegate-and-execute in ONE tx reverts, but delegate-THEN-execute in two
+  separate txs works.** Confirmed empirically:
+  - One tx (`accountChanges: [delegate]` + `calls: [sweep]`): delegation applied,
+    calls reverted (`status 0x0`).
+  - Two txs — tx1 `accountChanges: [delegate], calls: []` → `status 0x1`, code
+    becomes `0xef0100…`; tx2 `calls: [transfer]` (no accountChanges) → `status
+    0x1`, funds delivered (recipient +0.01 ETH, verified at the block boundary).
+  Note this **disproves** my earlier "needs config initialized first" guess: tx2
+  did NO config init and still authorized via the implicit ecrecover self-actor,
+  exactly as the fork docs claim. So the one-tx failure is about
+  atomicity/ordering (executing calls in the same tx that installs the
+  delegation), not a missing config. Recommendation: either support atomic
+  delegate-and-execute, or document upgrade explicitly as a two-step
+  delegate-then-use flow.
+- **`eth_estimateGas` gives a false, non-deterministic `delegation cannot
+  replace non-delegation code` on a provably-empty account** (code `0x`, nonce
+  `0`), blocking estimation entirely — yet the actual send path accepts the same
+  delegation fine (we skipped `estimateGas8130` and passed fixed gas). So the bug
+  is in the estimate/simulation path, not validation. It was intermittent: the
+  same request succeeded ~15 min earlier with no chain reset. Estimation needs to
+  simulate the delegation consistently with the execution path.
+- **Meta (bit our own harness):** every post-tx state read — balances, not just
+  code — lags the receipt ~1 block (~2s). Reading a recipient balance right after
+  the receipt showed a false "no transfer." Any success check must poll.
