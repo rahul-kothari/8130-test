@@ -7,7 +7,6 @@ npm + node v24, macOS.
 ---
 
 ## Setup friction
-
 - **Can't use npm i for installing**
   -  `npm i viem@github:chunter-cb/viem#feat/eip-8130`
   fails with `--min-release-age cannot be provided when using --before`: 
@@ -27,3 +26,9 @@ Doing `newSmartAccount8130()` create+batch failed with
 - It seems like in ONE tx I can't Delegate-and-execute (some tx with my upgraded EOA). Instead delegation has to be its own tx?
 
 - **`eth_estimateGas` gives a false, non-deterministic `delegation cannot replace non-delegation code` when delegating a fresh new EOA??**. We skipped `estimateGas8130` and just sent the TX and it worked fine. 
+
+## Key rotation 
+* **key rotation for EOA upgraded to 8130 is not real** - feels like a footgun, because the eoa key still can do things like spend all the money via legacy tx and do contract calls + clear delegation. Doesn't really protect the account then in the event of a key leak. Key rotation isn't real. 
+* **Rotating an upgraded EOA needs TWO txs** — can't revoke the default EOA in a tx it signs . Said another way, You cannot revoke and authorise in the same tx, if revoking the key you are using for authorising. Key A revokes A will be rejected. 
+* Also means **An 8130 account can't be made adminles**s — the sending actor can't revoke itself (nice anti-brick property) [CONFIRMED, A2 Inc 5]
+- **Error-message nit: `actor is not bound` for a self-revoke is misleading** — the actor IS bound at tx start. A dedicated "cannot revoke the acting actor / cannot remove the last admin" would be clearer.

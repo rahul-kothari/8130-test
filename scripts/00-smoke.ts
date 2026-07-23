@@ -5,7 +5,7 @@
 // expiring path whose short (10s) expiry loses to Vibenet clock skew and
 // surfaces as a misleading "transaction type not supported".
 // Re-run at the start of every session (Vibenet is ephemeral).
-import { createPublicClient, http, parseEther, formatEther } from "viem";
+import { parseEther, formatEther } from "viem";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import {
   newSmartAccount8130,
@@ -14,36 +14,18 @@ import {
   waitForTransactionReceipt8130,
   allPhasesSucceeded,
 } from "viem/experimental/eip8130";
-
-const RPC_URL = "https://rpc.vibes.base.org";
-const client = createPublicClient({
-  chain: {
-    id: 84538453,
-    name: "vibenet",
-    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-    rpcUrls: { default: { http: [RPC_URL] } },
-  },
-  transport: http(RPC_URL),
-});
+import { client } from "../lib/chain.ts";
+import { fund } from "../lib/fund.ts";
 
 // 1) Signer is a LocalAccount (NOT key.k1 — that builds an actor identity).
 const signer = privateKeyToAccount(generatePrivateKey());
 const account = newSmartAccount8130({ signer });
 console.log("counterfactual address:", account.address);
 
-// 2) Fund via faucet, then poll until the balance actually lands (~1 block).
-await fetch("https://vibes.base.org/api/vibenet/faucet/drip", {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ address: account.address }),
-});
-let balance = 0n;
-for (let i = 0; i < 15 && balance === 0n; i++) {
-  balance = await client.getBalance({ address: account.address });
-  if (balance === 0n) await new Promise((r) => setTimeout(r, 1000));
-}
+// 2) Fund via the shared funder (falls back to the faucet). See lib/fund.ts.
+const balance = await fund(account.address, { min: parseEther("0.05") });
 console.log("funded balance:", formatEther(balance), "ETH");
-if (balance === 0n) throw new Error("SMOKE FAIL: faucet did not fund the account");
+if (balance === 0n) throw new Error("SMOKE FAIL: could not fund the account");
 
 // 3) First tx deploys the account AND runs the batch atomically (self-paid).
 const calls = [{ to: account.address, value: parseEther("0") }];
