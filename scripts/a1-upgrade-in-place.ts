@@ -11,10 +11,6 @@
   11 metadata,                    12 payer,          13 sender_auth, 14 payer_auth
 ])
  *
- * FOOTGUN: account_changes and calls succeed INDEPENDENTLY. A combined tx can
- * report FAILED (receipt.status 0x0 / allPhasesSucceeded false) while the account
- * change (delegation) actually applied — so receipt.status is NOT a reliable check
- * for account changes; verify by reading on-chain state. (Demo at the end.)
  */
 
 //   TX1 — install the EIP-7702 delegation only:
@@ -26,7 +22,7 @@
 //         EOA's implicit self-actor (raw 65-byte ecrecover sig — no config
 //         init needed). Demonstrates native batching from an upgraded EOA.
 //
-//  TX 3, 4 -> INdependence demo (account_changes and calls succeed INDEPENDENTLY.)
+// (The account-change vs calls independence demo moved to A3 — scripts/a3-call-phases.ts.)
 //
 // Workaround: estimateGas8130 currently false-rejects the delegation on Vibenet
 // ("delegation cannot replace non-delegation code" on a provably-empty account),
@@ -52,13 +48,13 @@ console.log("account (== EOA) :", account.address);
 // Three fresh plain-EOA recipients for the batch, each a distinct amount so we
 // can verify per-recipient delivery.
 const recipients = [
-  { addr: privateKeyToAccount(generatePrivateKey()).address, value: parseEther("0.01") },
-  { addr: privateKeyToAccount(generatePrivateKey()).address, value: parseEther("0.015") },
-  { addr: privateKeyToAccount(generatePrivateKey()).address, value: parseEther("0.02") },
+  { addr: privateKeyToAccount(generatePrivateKey()).address, value: parseEther("0.001") },
+  { addr: privateKeyToAccount(generatePrivateKey()).address, value: parseEther("0.0015") },
+  { addr: privateKeyToAccount(generatePrivateKey()).address, value: parseEther("0.002") },
 ];
 
 // Fund via the shared funder (falls back to the faucet). See lib/fund.ts.
-const bal = await fund(account.address, { min: parseEther("0.05") });
+const bal = await fund(account.address, { min: parseEther("0.005") });
 console.log("funded           :", formatEther(bal), "ETH");
 console.log("code BEFORE      :", (await client.getCode({ address: account.address })) ?? "0x (bare EOA)");
 
@@ -111,36 +107,3 @@ recipients.forEach((r, j) => {
   console.log(`recipient ${r.addr}: +${formatEther(delta)} ETH ${ok ? "✓" : "✗ expected " + formatEther(r.value)}`);
 });
 console.log(allPhasesSucceeded(r2) && allDelivered ? "\nA1 OK — upgraded in place + batched 3 transfers" : "\nA1: something off, inspect above");
-
-// ---- INDEPENDENCE DEMO: account-changes and calls succeed SEPARATELY ----
-// Fresh bare EOA. ONE tx that attempts BOTH: delegate (an account change) + a call
-// that is guaranteed to revert (transfer >> balance). The call phase reverts, so
-// the receipt reads FAILED — yet the delegation STILL applies (code installed).
-// => receipt.status is NOT a reliable signal that an account change happened.
-console.log("\n=== INDEPENDENCE DEMO: delegate + a reverting call in ONE tx ===");
-const demoSigner = privateKeyToAccount(generatePrivateKey());
-const demo = toEoa8130Account(demoSigner);
-const dbal = await fund(demo.address, { min: parseEther("0.05") });
-console.log("demo EOA         :", demo.address, "| funded", formatEther(dbal), "ETH");
-if (dbal === 0n) {
-  console.log("=> faucet didn't fund the demo EOA (cooldown/lag) — skipping demo; re-run to retry.");
-} else {
-  const demoHash = await sendCalls8130(client, {
-    account: demo,
-    accountChanges: [demo.delegate(impl)],                              // account change (should stick)
-    calls: [{ to: demoSigner.address, value: parseEther("1000000") }],  // reverts at execution (>> balance)
-    nonceKey: 0n,
-    gas: 500_000n,
-  });
-  console.log("demo tx          :", demoHash);
-  const dr = await waitForTransactionReceipt8130(client, { hash: demoHash });
-  console.log("demo tx status   :", dr.status, "| allPhasesSucceeded:", allPhasesSucceeded(dr), "(call reverted → tx reads FAILED)");
-
-  let dcode: `0x${string}` | undefined;
-  for (let i = 0; i < 8 && (!dcode || dcode === "0x"); i++) { dcode = await client.getCode({ address: demo.address }); if (!dcode || dcode === "0x") await new Promise(r => setTimeout(r, 1500)); }
-  const delegated = dcode === `0xef0100${impl.slice(2).toLowerCase()}`;
-  console.log("demo code AFTER  :", dcode, delegated ? "(delegated ✓)" : "(not delegated)");
-  console.log(!allPhasesSucceeded(dr) && delegated
-    ? "=> INDEPENDENCE CONFIRMED: tx reports FAILED, yet the account was upgraded anyway — receipt.status ≠ account-change success."
-    : "=> unexpected — inspect above");
-}

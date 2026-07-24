@@ -3,16 +3,21 @@
 Goal: learn EIP-8130 (native AA) hands-on via Base Vibenet and produce concrete
 feedback for the Base team. Two demos + a written feedback doc.
 
+> **Working rule (repeatedly missed):** when running anything, paste the FULL verbatim
+> console output into the chat — every line, no `tail`/summarizing/dropping lines.
+> Rahul is here to see what actually happens.
+
 ## Status
 
 - [x] 0 — Scaffold + smoke test — 0x79 create+batch lands; account deploys (45-byte ERC-1167 proxy).
-- [x] A1 — Upgrade EOA in place — two-step (delegate, then batch), address unchanged; + demo that account-changes & calls succeed INDEPENDENTLY (receipt.status is not a reliable check).
+- [x] A1 — Upgrade EOA in place — two-step (delegate, then batch), address unchanged.
 - [x] A2 — Key rotation + root-key attack — upgraded-EOA backdoor CONFIRMED (revoked key still spends via legacy tx + 7702-strips 8130); adminless impossible (can't self-revoke).
-- [ ] A3 — Quasi-multisig + honest Safe comparison (incl. Safe-equivalence: can a fresh 8130 match a 1-of-1 Safe?)
-- [ ] A4 — Scopes & restrictions deep-dive
-- [ ] A5 — Policy construction + session keys (incl. DeFi session-key policy + griefing test)
-- [ ] A6 — Config privacy — can the controlling signer be hidden?
-- [ ] A7 — Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
+- [x] A3 — Execution & receipt semantics — call phases (partial commit / atomic / skip) + account-change independence; `receipt.status` is a lossy summary, `phaseStatuses` is the truth.
+- [x] A4 — Quasi-multisig + Safe comparison — 1-of-N not M-of-N (one `sender_auth`; no threshold bit → M-of-N needs a contract-actor manager); fresh 8130 matches a 1-of-1 Safe, upgraded EOA can't (permanent 7702 root, A2). Docs-only; see FEEDBACK.
+- [ ] A5 — Scopes & restrictions deep-dive
+- [ ] A6 — Policy construction + session keys (incl. DeFi session-key policy + griefing test)
+- [ ] A7 — Config privacy — can the controlling signer be hidden?
+- [ ] A8 — Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
 - [ ] B1 — Vault UX: legacy vs sponsored batch
 - [ ] B2 — Incompatibility gauntlet + matrix
 - [ ] (later, unscheduled) — Cross-chain probe (chainId 0, 4337 fallback)
@@ -38,9 +43,7 @@ patterns: `skill_build-with-viem-eip8130.md`.
 - Fund a fresh EOA; wrap with `toEoa8130Account` (NOT `newSmartAccount8130`, which
   mints a new CREATE2 address). Two-step: tx1 `account.delegate(impl)` (code →
   `0xef0100…`), tx2 a batched multi-recipient ETH sweep. Address unchanged.
-- Independence demo: one tx combining `delegate` + a reverting call → the tx reads
-  FAILED (`status 0x0` / `allPhasesSucceeded false`) yet the delegation still
-  applied → **`receipt.status` is not a reliable check for account changes**.
+- (The account-change vs calls independence demo that lived here moved to A3.)
 - Script: `scripts/a1-upgrade-in-place.ts`.
 
 ### A2. Key rotation + root-key attack — DONE
@@ -54,19 +57,34 @@ Rotate to new admins, revoke the old key, then attack with the revoked key
 - **Adminless impossible:** self-revoke is blocked → the last admin is permanent
   (anti-brick). `scripts/a2-2-adminless-probe.ts`.
 - **Fresh-account contrast** (revocation final on a CREATE2 account — no key backs
-  the address) was run and logged in FEEDBACK; that result now feeds A3's
+  the address) was run and logged in FEEDBACK; that result now feeds A4's
   Safe-equivalence subtask (its standalone script wasn't kept).
 
-### A3. Quasi-multisig + honest Safe comparison
+### A3. Execution & receipt semantics — call phases + account-change independence — DONE
+Two independent success domains in one 8130 tx, and why `receipt.status` misleads.
+Script: `scripts/a3-call-phases.ts`.
+- **Part 1 — call phases (partial commit).** One tx, three ordered phases over
+  USDV + ETH: `[approve→transferFrom→removeApproval]`, then `[send ETH + over-transfer
+  USDV]` (reverts), then `[transfer USDV]`. Result: `receipt.status 0x0` but
+  `phaseStatuses [0x1,0x0,0x0]` — phase 0 COMMITTED (100 USDV moved, stuck), phase 1
+  reverted atomically (its valid ETH transfer rolled back with its bad phase-mate),
+  phase 2 skipped. Phases partial-commit; `receipt.status` is lossy.
+- **Part 2 — account-change independence** (moved from A1). One tx: `delegate` + a
+  reverting call. Tx reads FAILED yet the delegation still applied → neither
+  `receipt.status` nor `phaseStatuses` tells you whether account changes landed;
+  verify by reading code on-chain.
+- Feeds B2 #8 (receipt semantics) and the open question on per-phase status.
 
-**A3.1 — Quasi-multisig.** Two admin actors, raw-key actor revoked. Document: this
+### A4. Quasi-multisig + honest Safe comparison — DONE (docs)
+
+**A4.1 — Quasi-multisig.** Two admin actors, raw-key actor revoked. Document: this
 is 1-of-N owners, NOT M-of-N — no native threshold; would need a custom policy
 manager. Sketch what a threshold policy manager would require. Safe pro/con table
 from measured facts: gas per op, setup cost, per-chain upgrade semantics (8130
 EOA-upgrade is per-chain; old key rules untouched chains — Safe threshold applies
 wherever deployed), recovery story, tooling.
 
-**A3.2 — Safe-equivalence: can 8130 match a 1-of-1 Safe?** (moved out of SEC)
+**A4.2 — Safe-equivalence: can 8130 match a 1-of-1 Safe?** (moved out of SEC)
 _Discuss with Rahul: why is a 1-of-1 Safe even useful? Then compare whether the
 same can be achieved with 8130, and cheaply._ A 1-of-1 Safe's safety rests on: the
 address has **no native private key** (it's a contract), the controlling key is
@@ -80,35 +98,37 @@ perhaps that no one else can seize it.
   lacks natively).
 - **Empirical part — DONE in A2** (fresh-account rotation: revocation final vs
   upgraded-EOA backdoor). Remaining: rebuild a clean fresh-vs-upgraded script if
-  we want it reproducible, and fold the verdict into A7's table.
+  we want it reproducible, and fold the verdict into A8's table.
 - **Bottom line:** *"for Safe-equivalent safety, mint a fresh 8130 account;
   upgrading an EOA in place keeps a permanent 7702 backdoor."*
 
-### A4. Scopes & restrictions deep-dive
+### A5. Scopes & restrictions deep-dive
 Authorize restricted (non-admin) keys and map what each scope can/can't do — a
 small truth-table: `sender` vs `sender|nonce`, plus an `expiry`. Show the real
 restriction axes (ordered-nonce confinement via `SCOPE_NONCE`, expiry) and surface
 the gotcha that a plain `sender` key with no policy can STILL reconfigure the
 account (config rights ride on admin OR sender-without-policy). Deliverable: a
-scope → capability table. Feeds A7 and dapp guidance.
+scope → capability table. Feeds A8 and dapp guidance.
 
-### A5. Policy construction + session keys
+### A6. Policy construction + session keys
 
-**A5.1 — Policy construction + wire deep-dive.** Hands-on: `encodeSessionPolicyConfig`
+**A6.1 — Policy construction + wire deep-dive.** Hands-on: `encodeSessionPolicyConfig`
 → `defineSessionPolicy` (commitment) → `authorizeActor({ scope: policy, policy })`;
 then read back `getPolicyManager` / `getPolicyCommitment` / `getActorConfig`.
 Document that config stores only `policyData = manager(20) || commitment(32)` (52 B)
 and that the full config is supplied at execute time (`PolicyBinding`, recomputed +
 matched by the manager).
 
-**A5.2 — DeFi session-key policies + griefing test.** Builds on A5.1.
+**A6.2 — DeFi session-key policies + griefing test.** Builds on A6.1.
 - `defineSessionPolicy`: trading key ≤100 USDC/week, call scopes pinned to
   contract+selector, recipient allowlist; register PolicyManager (SENDER) +
   session key (POLICY|NONCE) in one signed change.
 - Expiring key (expiry timestamp).
 - Griefing test: deliberately exceed the spend limit → confirm on-chain rejection.
 
-### A6. Config privacy — can the controlling signer be hidden?
+a6.3 - RECOVERY!
+
+### A7. Config privacy — can the controlling signer be hidden?
 On-chain, each actor exposes only `actorId` (32 bytes) + `authenticator` + scope
 (+ `policyData`). Question: can we run an account whose controlling key is NOT
 recoverable from public config?
@@ -121,7 +141,7 @@ recoverable from public config?
 - Test both a fresh `newSmartAccount8130` and an upgraded EOA. Deliverable: what
   leaks per authenticator type; whether "key-holder anonymity" is achievable at all.
 
-### A7. Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
+### A8. Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
 this has to be assessed for both upgrading an EOA to 8130 vs creating a new one with 2 signers.
 Mark each vector mitigated / partial / not-addressed across the three shapes:
 - **Raw-key re-delegation** — the address's secp256k1 key signs a fresh type-4
@@ -135,7 +155,7 @@ Mark each vector mitigated / partial / not-addressed across the three shapes:
 - **Allowance residue** — pre-upgrade token approvals still live post-upgrade.
 Columns: `plain 7702` · `8130-upgraded EOA` · `fresh 8130 CREATE2 account`.
 Deliverable: the table + one-paragraph explanation per non-trivial cell, as the
-security section of the Base feedback (synthesizes A2 + A3).
+security section of the Base feedback (synthesizes A2 + A4).
 
 ---
 

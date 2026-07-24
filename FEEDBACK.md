@@ -32,3 +32,23 @@ Doing `newSmartAccount8130()` create+batch failed with
 * **Rotating an upgraded EOA needs TWO txs** — can't revoke the default EOA in a tx it signs . Said another way, You cannot revoke and authorise in the same tx, if revoking the key you are using for authorising. Key A revokes A will be rejected. 
 * Also means **An 8130 account can't be made adminles**s — the sending actor can't revoke itself (nice anti-brick property) [CONFIRMED, A2 Inc 5]
 - **Error-message nit: `actor is not bound` for a self-revoke is misleading** — the actor IS bound at tx start. A dedicated "cannot revoke the acting actor / cannot remove the last admin" would be clearer.
+
+## Batch Calls/ Call phases (a3)
+- **`calls` shape differs between `sendCalls8130` and `estimateGas8130`** -  `sendCalls8130` accepts a flat `AaCall[]` OR a nested `AaCalls` (phases) and normalizes via `toPhases`. `estimateGas8130` accepts nested-only. Fix: normalize in both, or reject flat in both.
+- **`receipt.status` doesn't show account changes status or partial call-phase status (would say failed even if first n phases pass)
+
+
+### Can 8130 match a 1-of-1 Safe? (A4.2)
+Why a 1-of-1 Safe beats a bare EOA at all: the address is a **contract with no native
+private key**, the signing key is **rotatable without changing the address**, and
+there's **no protocol-level bypass** of the wallet's auth (revoke a leaked key → dead).
+- **Upgraded EOA — NO** (proved A2). The address's original secp256k1 key is a
+  permanent 7702 root: after you revoke that actor in config, the raw key still
+  legacy-spends the account AND signs a fresh type-4 auth to strip/re-point the
+  delegation. Revocation isn't final → fails "no bypass." Footgun.
+- **Fresh 8130 (CREATE2) — YES.** Address is derived from init config; no secp256k1
+  key backs it, so the legacy-spend + 7702-strip vectors don't exist. Single rotatable
+  admin, no root key, revocation final — plus `lockCall` + unlock-delay, a timelock
+  Safe lacks natively.
+- **Bottom line: for Safe-equivalent safety, mint a fresh 8130 account; upgrading an
+  EOA in place keeps a permanent 7702 backdoor.**

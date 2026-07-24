@@ -2,7 +2,7 @@
 # Update the vendored viem fork to the current feat/eip-8130 tip, rebuild only
 # if it actually moved. Run at the start of each work session — the fork is
 # under active development and a stale clone silently changes 8130 behavior
-# (see FEEDBACK.md, 2026-07-22). Cheap no-op when already at tip.
+
 set -euo pipefail
 
 FORK_DIR="$(cd "$(dirname "$0")/.." && pwd)/vendor/viem-fork"

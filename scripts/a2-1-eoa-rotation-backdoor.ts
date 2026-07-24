@@ -35,7 +35,7 @@ const origSigner = privateKeyToAccount(origPk);
 const account = toEoa8130Account(origSigner);
 const eoaActorId = key.k1(account.address).actorId;
 console.log("subject EOA :", account.address);
-console.log("funded      :", eth(await fund(account.address, { min: parseEther("0.05") })));
+console.log("funded      :", eth(await fund(account.address, { min: parseEther("0.005") })));
 const up = await upgradeEoaTo8130(account);
 console.log("upgrade tx  :", up.hash, "| code", isDelegated(up.code) ? "delegated ✓" : "NOT delegated ✗");
 console.log("EOA actor   :", await actorInfo(account.address, eoaActorId));
@@ -72,7 +72,7 @@ const recipient = privateKeyToAccount(generatePrivateKey()).address;
 const wallet = createWalletClient({ account: origSigner, chain: vibenet, transport: http() });
 const R: Record<string, string> = {};
 
-try { const h = await sendCalls8130(client, { account, calls: [{ to: recipient, value: parseEther("0.001") }], nonceKey: 0n, gas: 500_000n }); await waitForTransactionReceipt8130(client, { hash: h }); R.a = `LANDED ${h}`; }
+try { const h = await sendCalls8130(client, { account, calls: [{ to: recipient, value: parseEther("0.0001") }], nonceKey: 0n, gas: 500_000n }); await waitForTransactionReceipt8130(client, { hash: h }); R.a = `LANDED ${h}`; }
 catch (e) { R.a = `rejected: ${err(e)}`; }
 
 try {
@@ -82,7 +82,7 @@ try {
   await waitForTransactionReceipt8130(client, { hash: h }); R.a2 = `LANDED ${h} — revoked key RECONFIGURED?!`;
 } catch (e) { R.a2 = `rejected: ${err(e)}`; }
 
-try { const h = await wallet.sendTransaction({ to: recipient, value: parseEther("0.001") }); await client.waitForTransactionReceipt({ hash: h }); R.b = `LANDED ${h} — spent account funds`; }
+try { const h = await wallet.sendTransaction({ to: recipient, value: parseEther("0.0001") }); await client.waitForTransactionReceipt({ hash: h }); R.b = `LANDED ${h} — spent account funds`; }
 catch (e) { R.b = `rejected: ${err(e)}`; }
 
 try {

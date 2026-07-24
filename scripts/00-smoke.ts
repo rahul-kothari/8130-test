@@ -23,7 +23,7 @@ const account = newSmartAccount8130({ signer });
 console.log("counterfactual address:", account.address);
 
 // 2) Fund via the shared funder (falls back to the faucet). See lib/fund.ts.
-const balance = await fund(account.address, { min: parseEther("0.05") });
+const balance = await fund(account.address, { min: parseEther("0.005") });
 console.log("funded balance:", formatEther(balance), "ETH");
 if (balance === 0n) throw new Error("SMOKE FAIL: could not fund the account");
 

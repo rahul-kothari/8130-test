@@ -70,7 +70,7 @@ export async function actorInfo(address: Address, actorId: Hex) {
  * address is derived, NOT the signer's address — no private key backs it. */
 export async function createSmartAccount(
   signer: NewSmartAccount8130Parameters["signer"],
-  { min = parseEther("0.05"), gas = 500_000n } = {},
+  { min = parseEther("0.005"), gas = 500_000n } = {},
 ) {
   const account = newSmartAccount8130({ signer });
   const funded = await fund(account.address, { min });

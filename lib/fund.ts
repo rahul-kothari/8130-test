@@ -17,13 +17,25 @@ const funder = () => {
 
 /** Fund `address` to >= min. Prefers the FUNDER_KEY gas tank (instant transfer);
  *  falls back to the faucet (with retries) when no solvent funder is available. */
-export async function fund(address: Address, { min = parseEther("0.05"), tries = 20 } = {}) {
+export async function fund(address: Address, { min = parseEther("0.005"), tries = 20 } = {}) {
   const f = funder();
   if (f) {
     const fbal = await client.getBalance({ address: f.address });
     if (fbal >= min + parseEther("0.002")) {
       const wallet = createWalletClient({ account: f, chain: vibenet, transport: http() });
-      const hash = await wallet.sendTransaction({ to: address, value: min });
+      // Vibenet's read RPC can lag the sequencer on nonce (stale replica / concurrent
+      // funder use), so an auto-nonce send may be rejected with "nonce too low: next
+      // nonce N". Trust the sequencer: parse N and resend at that explicit nonce.
+      let hash: Hex;
+      try {
+        hash = await wallet.sendTransaction({ to: address, value: min });
+      } catch (e) {
+        const m = String((e as any)?.details ?? (e as any)?.message ?? e).match(/next nonce (\d+)/);
+        if (!m) throw e;
+        const nonce = Number(m[1]);
+        console.warn(`  funder nonce stale — resending at sequencer nonce ${nonce}`);
+        hash = await wallet.sendTransaction({ to: address, value: min, nonce });
+      }
       await client.waitForTransactionReceipt({ hash });
       let bal = await client.getBalance({ address }); // reads lag the receipt ~1 block
       for (let i = 0; i < 8 && bal < min; i++) { await sleep(1500); bal = await client.getBalance({ address }); }
