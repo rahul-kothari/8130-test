@@ -77,30 +77,27 @@ Script: `scripts/a3-call-phases.ts`.
 
 ### A4. Quasi-multisig + honest Safe comparison — DONE (docs)
 
-**A4.1 — Quasi-multisig.** Two admin actors, raw-key actor revoked. Document: this
-is 1-of-N owners, NOT M-of-N — no native threshold; would need a custom policy
-manager. Sketch what a threshold policy manager would require. Safe pro/con table
-from measured facts: gas per op, setup cost, per-chain upgrade semantics (8130
-EOA-upgrade is per-chain; old key rules untouched chains — Safe threshold applies
-wherever deployed), recovery story, tooling.
+**A4.1 — Quasi-multisig.** gas estimation. 8130 can only do 1-ofN not m of n.
 
-**A4.2 — Safe-equivalence: can 8130 match a 1-of-1 Safe?** (moved out of SEC)
-_Discuss with Rahul: why is a 1-of-1 Safe even useful? Then compare whether the
-same can be achieved with 8130, and cheaply._ A 1-of-1 Safe's safety rests on: the
-address has **no native private key** (it's a contract), the controlling key is
-**separable/rotatable** without changing the address, and there is **no
-protocol-level bypass** of the wallet's own auth (revocation is final) — and
-perhaps that no one else can seize it.
-- **Thesis (PROVED in A2):** an **upgraded EOA can NOT** match this — its original
-  secp256k1 key is a permanent 7702 root, so revoking it is not final. A **fresh
-  8130 account** (CREATE2, no EOA key for the address) **can** match it: single
-  rotatable admin, no root key, plus `lockCall` + unlock-delay (a timelock a Safe
-  lacks natively).
-- **Empirical part — DONE in A2** (fresh-account rotation: revocation final vs
-  upgraded-EOA backdoor). Remaining: rebuild a clean fresh-vs-upgraded script if
-  we want it reproducible, and fold the verdict into A8's table.
-- **Bottom line:** *"for Safe-equivalent safety, mint a fresh 8130 account;
-  upgrading an EOA in place keeps a permanent 7702 backdoor."*
+**A4.2 — Safe-equivalence: can 8130 match a 1-of-1 Safe?** 
+**Why a 1-of-1 Safe beats a hardware-wallet EOA** — 
+  - key rotation (if key compromised)
+  - reocvery if key lost
+  - policy, spending caps on key
+  - No single private key *is* the account** — control is mediated by the contract.
+NOTE - your idea of 1-of-1 is safe because no one can look up signing key to safe and compromise is FALSE. There is Safe tx-service `GET /owners/{addr}/safes/`. + dune, nansen etc index all safe events!
+- **bare 1-of-1 does NOT stop an *active* key compromise**
+
+**Can 8130 match it?**
+- **Upgraded EOA — ❌** (PROVED A2): the original k1 key is a permanent 7702
+  root → revocation is not final.
+- **Fresh 8130 (CREATE2) — ✅**: no EOA key backs the address, single rotatable
+  admin, revocation final, plus `lockCall` + unlock-delay (a native timelock Safe
+  lacks). Findability is the same as a Safe.
+- **policy / spend caps on the key** — ✅ native (`SessionPolicy`: limits / call-scopes / expiry) on a restricted actor, richer than Safe [A5/A6]; moot on upgraded EOA (root key bypasses it).
+- **recovery if key lost** — ❌ not native; build a guardian actor + `lockCall` delay (timelocked) [A6.3]. 1-of-N also = redundancy if you lose one of several keys.
+- **add signer / passkey** — ✅ native (`key.p256` / `key.webAuthn`), no module.
+- **raise threshold (m-of-n)** — ❌ 1-of-N only; needs a contract-actor manager [A4.1].
 
 ### A5. Scopes & restrictions deep-dive
 Authorize restricted (non-admin) keys and map what each scope can/can't do — a
