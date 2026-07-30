@@ -34,5 +34,6 @@ Doing `newSmartAccount8130()` create+batch failed with
 - **Error-message nit: `actor is not bound` for a self-revoke is misleading** — the actor IS bound at tx start. A dedicated "cannot revoke the acting actor / cannot remove the last admin" would be clearer.
 
 ## Batch Calls/ Call phases (a3)
-- **`calls` shape differs between `sendCalls8130` and `estimateGas8130`** -  `sendCalls8130` accepts a flat `AaCall[]` OR a nested `AaCalls` (phases) and normalizes via `toPhases`. `estimateGas8130` accepts nested-only. Fix: normalize in both, or reject flat in both.
-- **`receipt.status` doesn't show account changes status or partial call-phase status (would say failed even if first n phases pass)
+- **param difference: `calls` shape differs between `sendCalls8130` and `estimateGas8130`** -  `sendCalls8130` accepts a flat `AaCall[]` OR a nested `AaCalls` (phases) and normalizes via `toPhases`. `estimateGas8130` accepts nested-only. Fix: normalize in both, or reject flat in both.
+- **`receipt.status` doesn't show account changes status** or partial call-phase status (would say failed even if first n phases pass)
+- **Account-change failure = whole tx rejected, not a silent no-op.**  Skill says *"a skipped authorize can still report status: success … sequence correctness is the usual silent-no-op cause."* But an 8130 tx with BOTH accountChanges + calls, where the accountChanges are designed to fail (stale sequence, wrong actorId, revoking the key I'm signing with), **throws at send** (`EIP-8130 validation failed: …`) — rejected at validation, never mined, no receipt, and the calls skip. Loud validation failure, not a silent skip; never even reaches a `status` (0x0 is the calls-revert case, not this).

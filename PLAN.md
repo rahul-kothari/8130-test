@@ -14,7 +14,7 @@ feedback for the Base team. Two demos + a written feedback doc.
 - [x] A2 — Key rotation + root-key attack — upgraded-EOA backdoor CONFIRMED (revoked key still spends via legacy tx + 7702-strips 8130); adminless impossible (can't self-revoke).
 - [x] A3 — Execution & receipt semantics — call phases (partial commit / atomic / skip) + account-change independence; `receipt.status` is a lossy summary, `phaseStatuses` is the truth.
 - [x] A4 — Quasi-multisig + Safe comparison — 1-of-N not M-of-N (one `sender_auth`; no threshold bit → M-of-N needs a contract-actor manager); fresh 8130 matches a 1-of-1 Safe, upgraded EOA can't (permanent 7702 root, A2). Docs-only; see FEEDBACK.
-- [ ] A5 — Scopes & restrictions deep-dive
+- [x] A5 — Scopes & restrictions deep-dive — the scope byte is a 5-bit protocol enum (`SENDER 0x01`, `POLICY 0x02`, `NONCE 0x04`, `SELF_PAYER 0x08`, `SPONSOR_PAYER 0x10`; `0x20/0x40/0x80` spare); `0x00 == admin`. No `SIGNATURE`/`CONFIG` bit — those ride on admin OR a SENDER-without-policy (the gotcha). Sequenced nonces need admin or `SCOPE_NONCE`; else nonce-free-only. Self-pay is the default. Docs-only (source walkthrough, no restricted actor minted on-chain); see FEEDBACK.
 - [ ] A6 — Policy construction + session keys (incl. DeFi session-key policy + griefing test)
 - [ ] A7 — Config privacy — can the controlling signer be hidden?
 - [ ] A8 — Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
@@ -73,6 +73,20 @@ Script: `scripts/a3-call-phases.ts`.
   reverting call. Tx reads FAILED yet the delegation still applied → neither
   `receipt.status` nor `phaseStatuses` tells you whether account changes landed;
   verify by reading code on-chain.
+- **Part 3 — the reverse: what happens to the CALLS when the account change FAILS?**
+  `scripts/a3-account-change-fails.ts`. Each tx carries BOTH a deliberately-failing
+  account change AND a 2-call ETH batch that would succeed on its own. Four config
+  failures, recording [change outcome × did the batch run]: (1) `authorizeActor` w/
+  stale sequence, (2) `authorizeActor` signed by a non-admin, (3) self-revoke the
+  acting admin, (4) `revokeActor` on a nonexistent actor. Maps which failures
+  throw-at-send (whole tx dies, calls don't run) vs mine-and-skip (calls run
+  `status 0x1`, change no-op'd). **[result: cases 1–4 all THREW AT SEND** — tx
+  REJECTED at validation, no receipt, batch never ran; an invalid account change
+  kills the whole tx (mirror-asymmetry with calls: calls revert → applied change
+  still sticks, A3 P2). Contradicts the skill's *"sequence mismatch = silent no-op"* —
+  a stale sequence is a hard `config change sequence mismatch` on fork 467aeee.
+  Case 5 (valid-but-redundant re-authorize; does ANY silent-no-op exist?) pending —
+  Vibenet funder wedged behind a stuck pending tx.]
 - Feeds B2 #8 (receipt semantics) and the open question on per-phase status.
 
 ### A4. Quasi-multisig + honest Safe comparison — DONE (docs)
