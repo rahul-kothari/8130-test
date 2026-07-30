@@ -2,7 +2,6 @@
 // (client, vibenet) and lib/fund.ts (funding). Everything here is ephemeral.
 import { formatEther, parseEther, type Address, type Hex } from "viem";
 import {
-  getEip8130Deployment,
   newSmartAccount8130,
   sendCalls8130,
   waitForTransactionReceipt8130,
@@ -12,13 +11,16 @@ import {
   type ToEoa8130AccountReturnType,
   type NewSmartAccount8130Parameters,
 } from "viem/experimental/eip8130";
-import { client, vibenet } from "./chain.ts";
+import { client } from "./chain.ts";
+import { deployment, vibenetCommit } from "./deployment.ts";
 import { fund } from "./fund.ts";
 
 /** Fund fresh EOAs via the FUNDER_KEY gas tank (falls back to the faucet). */
 export { fund };
 
-export const deployment = getEip8130Deployment(vibenet.id);
+// Addresses come from lib/deployment.ts (read live off Vibenet), NOT the fork's
+// `canonicalEip8130Deployment` — a reset recompiles the contracts and moves them.
+export { deployment, vibenetCommit };
 export const impl = deployment.accounts.default;
 export const accountConfig = deployment.accountConfiguration;
 
@@ -59,9 +61,11 @@ export async function sequence(address: Address) {
 
 /** Whether `actorId` is authorized on `address`, plus its stored config (raw). */
 export async function actorInfo(address: Address, actorId: Hex) {
+  // Pass `accountConfiguration` explicitly — these actions default to the fork's
+  // stale canonical address and would read a contract with no code.
   const [authorized, config] = await Promise.all([
-    isActor8130(client, { account: address, actorId }).catch(() => null),
-    getActorConfig8130(client, { account: address, actorId }).catch(() => null),
+    isActor8130(client, { account: address, actorId, accountConfiguration: accountConfig }).catch(() => null),
+    getActorConfig8130(client, { account: address, actorId, accountConfiguration: accountConfig }).catch(() => null),
   ]);
   return { authorized, config };
 }
@@ -72,7 +76,9 @@ export async function createSmartAccount(
   signer: NewSmartAccount8130Parameters["signer"],
   { min = parseEther("0.005"), gas = 500_000n } = {},
 ) {
-  const account = newSmartAccount8130({ signer });
+  // Both default to the fork's stale canonical addresses; `accountConfigAddress`
+  // is also the CREATE2 deployer, so a wrong one derives a different address.
+  const account = newSmartAccount8130({ signer, accountConfigAddress: accountConfig, implementation: impl });
   const funded = await fund(account.address, { min });
   const hash = await sendCalls8130(client, {
     account,

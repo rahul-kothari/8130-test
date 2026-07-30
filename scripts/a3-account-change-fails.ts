@@ -78,7 +78,7 @@ console.log("=== A3 (cont.): account-change FAILS + a batch call in the SAME tx 
     { chainId: vibenet.id, sequence: staleSeq },
   );
   const res = await attempt(account, change);
-  const applied = await isActor8130(client, { account: account.address, actorId: key.k1(target).actorId }).catch(() => "err");
+  const applied = await isActor8130(client, { account: account.address, actorId: key.k1(target).actorId, accountConfiguration: accountConfig }).catch(() => "err");
   report(1, `authorizeActor(new) with STALE sequence ${staleSeq} (live ${Number(local)})`, res, `new actor authorized = ${applied} (expect false)`);
 }
 
@@ -94,7 +94,7 @@ console.log("=== A3 (cont.): account-change FAILS + a batch call in the SAME tx 
     { chainId: vibenet.id, sequence: Number(local) },
   );
   const res = await attempt(account, change); // sent by the REAL admin; the change's auth = rogue
-  const applied = await isActor8130(client, { account: account.address, actorId: key.k1(target).actorId }).catch(() => "err");
+  const applied = await isActor8130(client, { account: account.address, actorId: key.k1(target).actorId, accountConfiguration: accountConfig }).catch(() => "err");
   report(2, "authorizeActor(new) signed by a NON-admin key (valid sequence)", res, `new actor authorized = ${applied} (expect false)`);
 }
 
@@ -108,7 +108,7 @@ console.log("=== A3 (cont.): account-change FAILS + a batch call in the SAME tx 
     { chainId: vibenet.id, sequence: Number(local) },
   );
   const res = await attempt(account, change);
-  const stillAdmin = await isActor8130(client, { account: account.address, actorId: key.k1(signer.address).actorId }).catch(() => "err");
+  const stillAdmin = await isActor8130(client, { account: account.address, actorId: key.k1(signer.address).actorId, accountConfiguration: accountConfig }).catch(() => "err");
   report(3, "self-revoke the acting admin actor", res, `admin still authorized = ${stillAdmin} (expect true)`);
 }
 
@@ -138,6 +138,6 @@ console.log("=== A3 (cont.): account-change FAILS + a batch call in the SAME tx 
     { chainId: vibenet.id, sequence: Number(local) },
   );
   const res = await attempt(account, change);
-  const stillAdmin = await isActor8130(client, { account: account.address, actorId: key.k1(signer.address).actorId }).catch(() => "err");
+  const stillAdmin = await isActor8130(client, { account: account.address, actorId: key.k1(signer.address).actorId, accountConfiguration: accountConfig }).catch(() => "err");
   report(5, "VALID-but-REDUNDANT: re-authorize the existing admin", res, `admin authorized = ${stillAdmin}`);
 }

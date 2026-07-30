@@ -15,11 +15,15 @@ import {
   allPhasesSucceeded,
 } from "viem/experimental/eip8130";
 import { client } from "../lib/chain.ts";
+import { accountConfig, impl, vibenetCommit } from "../lib/aa.ts";
 import { fund } from "../lib/fund.ts";
+
+console.log("vibenet build:", vibenetCommit, "| accountConfiguration:", accountConfig);
 
 // 1) Signer is a LocalAccount (NOT key.k1 — that builds an actor identity).
 const signer = privateKeyToAccount(generatePrivateKey());
-const account = newSmartAccount8130({ signer });
+// Addresses passed explicitly: the fork's defaults are the stale canonical ones.
+const account = newSmartAccount8130({ signer, accountConfigAddress: accountConfig, implementation: impl });
 console.log("counterfactual address:", account.address);
 
 // 2) Fund via the shared funder (falls back to the faucet). See lib/fund.ts.

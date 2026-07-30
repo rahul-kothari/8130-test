@@ -37,3 +37,97 @@ Doing `newSmartAccount8130()` create+batch failed with
 - **param difference: `calls` shape differs between `sendCalls8130` and `estimateGas8130`** -  `sendCalls8130` accepts a flat `AaCall[]` OR a nested `AaCalls` (phases) and normalizes via `toPhases`. `estimateGas8130` accepts nested-only. Fix: normalize in both, or reject flat in both.
 - **`receipt.status` doesn't show account changes status** or partial call-phase status (would say failed even if first n phases pass)
 - **Account-change failure = whole tx rejected, not a silent no-op.**  Skill says *"a skipped authorize can still report status: success … sequence correctness is the usual silent-no-op cause."* But an 8130 tx with BOTH accountChanges + calls, where the accountChanges are designed to fail (stale sequence, wrong actorId, revoking the key I'm signing with), **throws at send** (`EIP-8130 validation failed: …`) — rejected at validation, never mined, no receipt, and the calls skip. Loud validation failure, not a silent skip; never even reaches a `status` (0x0 is the calls-revert case, not this).
+
+## A Vibenet reset silently breaks every client (2026-07-30, start of A6)
+
+Vibenet was reset + the contracts REDEPLOYED with new bytecode. Nothing errors
+usefully — you just get a dead devnet. Three separate breakages, none announced:
+
+1. **Host moved.** `vibes.base.org/*` now 302s to `chain.base.org/vibenet`. The
+   faucet API (`POST /api/vibenet/faucet/drip`) and the hosted payer
+   (`/api/vibenet/account/payer`) are 302 → 404 at the new host; the faucet page
+   is `chain.base.org/vibenet/faucet`. RPC is unchanged (`rpc.vibes.base.org`).
+   My faucet helper "succeeded" against a 302 and returned 0 ETH.
+2. **The viem fork's deployment map is stale.** `canonicalEip8130Deployment` is
+   documented as bytecode-derived and therefore chain-independent — but the
+   redeploy recompiled 6 of 9 contracts, so 6 addresses moved. `getCode` at the
+   fork's `accountConfiguration` returns `0x`. Every 8130 call fails on a chain
+   that is running 8130 fine. Fork tip `467aeee` still ships the old map.
+3. **The new addresses are published, but nowhere you'd look.** There IS a
+   machine-readable `GET api.vibes.base.org/api/vibenet/contracts` (returns all 9
+   addresses + `_commit`) — it's just not linked from `chain.base.org/vibenet`, not
+   in the Cobalt docs, and not read by the fork. Before finding it I recovered the
+   addresses the hard way: binary-search `getCode` for a contract that *did*
+   survive, pull the deployer (`0xfedb…9ef0`), replay its 9 Nick's-factory txs
+   (blocks 31–39), recompute the CREATE2 addresses, fingerprint each by selector.
+   Both routes agree. Please link that endpoint from the devnet page and have the
+   fork read it.
+
+Asks: link/publish the `/contracts` endpoint and have the fork read it per chain;
+version the devnet so a client can detect a reset; make the faucet/payer endpoints
+redirect properly instead of 404.
+
+| contract | fork `canonical` | live Vibenet (block 31–39) |
+|---|---|---|
+| `accountConfiguration` | `0x53648Cf0…1555` | **`0xD4880D132f1cD8C8D107EF1f0268705FF807051A`** |
+| `accounts.default` | `0x58da469e…EebD` | **`0x8670bF072fE30d48AD76ed716C0396458aD6CE5d`** |
+| `accounts.defaultHighRate` | `0x23Fe6949…C92a` | **`0xc5d326f45149D4204808f11a7966DC752e923f10`** |
+| `authenticators.p256` | `0xf8847a74…f0f8` | unchanged |
+| `authenticators.webAuthn` | `0x871c72d3…1EF7` | unchanged |
+| `authenticators.alwaysValid` | `0xA550545D…f9F9` | unchanged |
+| `authenticators.delegate` | `0xbb73E387…14C2` | **`0x47992389f2105Bc1004AE69C3d7B1c7676f47d61`** |
+| `policies.manager` | `0x6e9E6277…4306` | **`0xEa3364F7671267b5B6C4E87E5bc76F02EC295683`** |
+| `policies.sessionPolicy` | `0x58ef2d57…04Dc` | **`0x270E58e8F5ecBD8B588B0cA20b4186D8fBf7f702`** |
+
+- **`defineSessionPolicy` defaults to the BASE SEPOLIA policy addresses**, not the
+  connected chain's. Omit `policy`/`manager` on Vibenet and you commit to a
+  contract that isn't there — and the commitment still computes fine, so it fails
+  later at execute, not at authorize. Default should be chain-derived or required.
+
+## 🔴 BLOCKER: the node and the contracts disagree — every 8130 account is bricked
+
+Worse than stale addresses. On build `a49cb0ad7` the execution client still
+enshrines `ACCOUNT_CONFIG_ADDRESS = 0x53648Cf0…1555` (the OLD address, which has
+**no code**), while `AccountConfiguration` was redeployed to `0xD4880D13…051A`.
+Proved by elimination — same create change, only the CREATE2 deployer varied:
+
+```
+sender derived w/ 0xd4880d13… (live /contracts) -> REJECTED "create address does not match the sender"
+sender derived w/ 0x53648Cf0… (fork/old)        -> passed validation, failed only on "insufficient funds"
+```
+
+So the node derives addresses from a codeless address, and every config
+read/write goes to it. Calling a codeless address succeeds and returns empty, so
+**config operations silently no-op instead of reverting.** Consequences, all
+reproduced on-chain:
+
+- **A fresh CREATE2 account is dead on arrival, and it looks fine.** The create tx
+  mines `status 0x1`, `allPhasesSucceeded`, the 45-byte ERC-1167 proxy really is
+  deployed, funds are accepted — but the `initialActors` never persist. Second tx:
+  `EIP-8130 validation failed: actor is not bound`. The account can never transact
+  again and its ETH is unrecoverable. Nothing anywhere reports a failure.
+- **Config changes never apply.** On a delegated EOA, `authorizeActor` at the
+  correct sequence is accepted by the RPC (returns a hash) and then **silently
+  dropped** — never mined, gone from the pool, no receipt, no error. Any other
+  sequence gives `config change sequence mismatch`. The sequence counter never
+  bumps off 0, which is also why the live sequence can't be read at all: the
+  getters are on the contract at the *other* address, which holds no state.
+- **What still works:** the EOA/7702 path. `delegate(impl)` mines and code becomes
+  `0xef0100<DefaultAccount>`, and subsequent batched calls execute `status 0x1`.
+  Delegation is applied natively by the client; only *actor config* routes through
+  the missing contract. So plain batching works and everything key/scope/policy
+  related does not.
+
+This blocks A6/A7 entirely (both need `authorizeActor`) and re-blocks A2/A3.
+
+Asks:
+1. Redeploy `AccountConfiguration` to the address the client enshrines, or ship a
+   client build that enshrines the deployed one — and gate devnet promotion on a
+   create→2nd-tx smoke test, which would have caught this immediately.
+2. **A config write to a codeless `ACCOUNT_CONFIG_ADDRESS` must halt the tx**, not
+   no-op. Losing funds to a bricked account that reported `status 0x1` is the worst
+   possible failure mode.
+3. Expose the enshrined `ACCOUNT_CONFIG_ADDRESS` over RPC so a client can detect
+   this mismatch itself instead of inferring it from a rejected transaction.
+4. A validated-then-silently-dropped tx (hash returned, never mined, never in the
+   pool) should surface *some* error.
