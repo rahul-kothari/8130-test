@@ -89,6 +89,30 @@ redirect properly instead of 404.
 - **Good news: commitment parity holds.** viem's offline `commitmentOf` == the deployed `PolicyManager.commitmentOf` byte-for-byte across all three config sizes, and `salt` cleanly separates identical rule sets into distinct commitments.
 - Vibenet backend build bumped `a49cb0ad7` → `5761d838a` mid-day while the node/contract mismatch (below) stayed broken — deploys are happening, so hopefully the fix ships soon.
 
+### Session-key scope: every doc I have is wrong, and the failure modes are silent
+Authorized 4 session keys with different scopes on one account (same commitment) and had each attempt the same allowed transfer:
+
+| scope | | result |
+|---|---|---|
+| `0x06` | `policy\|nonce` — **what the skill file says to use** | ❌ `actor scope insufficient` |
+| `0x0a` | `policy\|selfPayer` | ✅ works (nonce-free) |
+| `0x0e` | `policy\|nonce\|selfPayer` | ✅ works (ordered nonces) |
+| `0x0f` | `policy\|sender\|nonce\|selfPayer` | ☠️ accepted by RPC, then **silently dropped** — never mined, no receipt, no error |
+
+- **A self-paid session key needs `SCOPE_SELF_PAYER`.** Nothing says so: the skill file says `policy|nonce` "NOT sender", viem's `defineSessionPolicy` example says `sender`, viem's `authorizeActor` docstring says POLICY-only. Only the last mentions selfPayer, in passing, and none of them is a working recipe.
+- **`actor scope insufficient` doesn't say WHICH bit is missing.** With 5 bits and a wrong doc, that's a guessing game. Name the missing scope.
+- **Adding `SCOPE_SENDER` to a policy actor is a silent-drop trap.** viem says "do NOT add SCOPE_SENDER" — correct, but the punishment is a tx that passes client validation, gets an accepted hash from the RPC, and then vanishes. Same failure shape as a session key calling its target directly instead of via the manager (bypass attempt below). Reject these at validation with a reason.
+
+### Policy enforcement + real gas cost (measured end-to-end)
+Policy: ≤100 USDV/week, `transfer` only on USDV, one allowlisted recipient, 7-day expiry.
+
+- **Violations REVERT — they do not silently skip.** I expected skip (an `ExecutionSkipped` event exists in the manager ABI). Wrong: wrong-recipient, wrong-selector, and over-limit all mine with `status 0x0`, `allPhasesSucceeded false`, no manager event, nothing moved. Clean and loud — good. `ExecutionSkipped` appears unused on the single-`execute` path.
+- **Failed attempts don't consume budget.** Spend stayed at exactly 10 USDV after a rejected 95 USDV attempt.
+- **Spend window is TUMBLING, not rolling** — `getCurrentSpend` returns a fixed `{start, end}` exactly `period` apart. "100/week" therefore permits ~200 across a boundary. Worth documenting.
+- **Two actors sharing one commitment share ONE budget** (confirmed: two different session keys spent 1 USDV each, counter read 2 USDV). So "rotate the session key, keep the rules" silently inherits the spent budget unless you change `salt`.
+- **Gas: a policy costs ~70.5k extra gas per transaction, forever.** Same 10-USDV transfer: **111,164 gas via the session key vs 40,607 direct** — a 2.7× multiplier — *plus* 1,124 bytes of calldata vs 68. Authorizing costs 151,936 gas once (two actors in one change). So the per-tx overhead is a fixed execution floor (extra hop + commitment recompute + spend SSTORE) on top of the calldata cost that scales with rule-set size.
+- **`trustedExecutorAuthenticator` (`0xbe114b…`) has NO code** and isn't in `/contracts`, yet authorizing against it succeeds — it's a sentinel the node special-cases, like the ecrecover `0x…01`. Undocumented; worth saying so, since "authenticator address with no contract" looks like a misconfiguration.
+
 ## 🔴 BLOCKER: the node and the contracts disagree — every 8130 account is bricked
 
 Worse than stale addresses. On build `a49cb0ad7` the execution client still
