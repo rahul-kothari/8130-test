@@ -89,24 +89,29 @@ redirect properly instead of 404.
 - **Good news: commitment parity holds.** viem's offline `commitmentOf` == the deployed `PolicyManager.commitmentOf` byte-for-byte across all three config sizes, and `salt` cleanly separates identical rule sets into distinct commitments.
 - Vibenet backend build bumped `a49cb0ad7` → `5761d838a` mid-day while the node/contract mismatch (below) stayed broken — deploys are happening, so hopefully the fix ships soon.
 
-### Session-key scope: every doc I have is wrong, and the failure modes are silent
-Authorized 4 session keys with different scopes on one account (same commitment) and had each attempt the same allowed transfer:
+### Session-key scope: the docs are wrong, and only ONE bit actually decides
+Authorized session keys with 7 different scopes (same account, same commitment) and had each attempt the identical allowed transfer:
 
 | scope | | result |
 |---|---|---|
 | `0x06` | `policy\|nonce` — **what the skill file says to use** | ❌ `actor scope insufficient` |
+| `0x03` | `policy\|sender` | ❌ `actor scope insufficient` |
 | `0x0a` | `policy\|selfPayer` | ✅ works (nonce-free) |
+| `0x0b` | `policy\|sender\|selfPayer` | ✅ works |
 | `0x0e` | `policy\|nonce\|selfPayer` | ✅ works (ordered nonces) |
-| `0x0f` | `policy\|sender\|nonce\|selfPayer` | ☠️ accepted by RPC, then **silently dropped** — never mined, no receipt, no error |
+| `0x0f` | `policy\|sender\|nonce\|selfPayer` | ✅ works |
 
-- **A self-paid session key needs `SCOPE_SELF_PAYER`.** Nothing says so: the skill file says `policy|nonce` "NOT sender", viem's `defineSessionPolicy` example says `sender`, viem's `authorizeActor` docstring says POLICY-only. Only the last mentions selfPayer, in passing, and none of them is a working recipe.
-- **`actor scope insufficient` doesn't say WHICH bit is missing.** With 5 bits and a wrong doc, that's a guessing game. Name the missing scope.
-- **Adding `SCOPE_SENDER` to a policy actor is a silent-drop trap.** viem says "do NOT add SCOPE_SENDER" — correct, but the punishment is a tx that passes client validation, gets an accepted hash from the RPC, and then vanishes. Same failure shape as a session key calling its target directly instead of via the manager (bypass attempt below). Reject these at validation with a reason.
+- **`SCOPE_SELF_PAYER` is the whole story for a self-paid session key.** It is the only bit that decides accept vs reject; `SENDER` and `NONCE` change nothing about validity (NONCE only picks ordered vs nonce-free). No doc says this: the skill file says `policy|nonce` "NOT sender", viem's `defineSessionPolicy` example says `sender`, viem's `authorizeActor` docstring says POLICY-only and mentions selfPayer only in passing. None is a working recipe. Please publish one.
+- **`actor scope insufficient` doesn't say WHICH bit is missing.** Five bits, wrong docs — it's a guessing game. Name the missing scope in the error.
+
+### Intermittent silent tx drops (NOT semantics — I misread this twice)
+Twice I saw a tx accepted by `eth_sendRawTransaction` (hash returned) that then never mined — no receipt, no pool entry, no error — and both times I initially attributed it to the transaction's *content*. Re-running the identical cases proved otherwise: `0x0f` mines fine, and the manager-bypass reverts cleanly. So **Vibenet intermittently drops valid transactions silently.** That is its own bug, and a nasty one for anyone debugging: it masquerades as a deterministic semantic rejection and sends you chasing a nonexistent rule. Anything accepted at `eth_sendRawTransaction` should either mine or surface a reason.
 
 ### Policy enforcement + real gas cost (measured end-to-end)
 Policy: ≤100 USDV/week, `transfer` only on USDV, one allowlisted recipient, 7-day expiry.
 
 - **Violations REVERT — they do not silently skip.** I expected skip (an `ExecutionSkipped` event exists in the manager ABI). Wrong: wrong-recipient, wrong-selector, and over-limit all mine with `status 0x0`, `allPhasesSucceeded false`, no manager event, nothing moved. Clean and loud — good. `ExecutionSkipped` appears unused on the single-`execute` path.
+- **The protocol gate holds, and also reverts cleanly.** A policy-scoped key that calls its target DIRECTLY, skipping the manager, mines `status 0x0` at ~30k gas — 3/3 attempts, with a manager-routed control succeeding in the same run. `SCOPE_POLICY` really does confine the actor to its manager.
 - **Failed attempts don't consume budget.** Spend stayed at exactly 10 USDV after a rejected 95 USDV attempt.
 - **Spend window is TUMBLING, not rolling** — `getCurrentSpend` returns a fixed `{start, end}` exactly `period` apart. "100/week" therefore permits ~200 across a boundary. Worth documenting.
 - **Two actors sharing one commitment share ONE budget** (confirmed: two different session keys spent 1 USDV each, counter read 2 USDV). So "rotate the session key, keep the rules" silently inherits the spent budget unless you change `salt`.

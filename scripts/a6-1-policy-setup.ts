@@ -29,6 +29,9 @@ const teCode = await client.getCode({ address: trustedExecutorAuthenticator });
 console.log("trustedExecutorAuthenticator:", trustedExecutorAuthenticator);
 console.log("  code:", teCode && teCode !== "0x" ? `${size(teCode)} bytes` : "EMPTY (!)");
 console.log("ecrecoverAuthenticator      :", ecrecoverAuthenticator);
+console.log("manager: ", manager);
+console.log("sessionPolicy: ", sessionPolicy);
+
 
 // 1) An account with an admin owner.
 const owner = privateKeyToAccount(generatePrivateKey());
@@ -47,6 +50,7 @@ const session = defineSessionPolicy({
 const sessionSigner = privateKeyToAccount(generatePrivateKey());
 console.log("session key:", sessionSigner.address);
 console.log("commitment :", session.commitment, `(computed offline from ${size(policyConfig)} B of rules)`);
+console.log("session: ", session);
 
 // 3) ONE signed change, TWO actors.
 const { local } = await sequence(account.address);
@@ -65,11 +69,11 @@ console.log("\nauthorizing (sequence", Number(local) + ") ...");
 const hash = await sendCalls8130(client, { account, accountChanges: [change], calls: [], nonceKey: 0n, gas: 600_000n });
 const receipt = await waitForTransactionReceipt8130(client, { hash });
 console.log("  status:", receipt.status, "gasUsed:", receipt.gasUsed, "hash:", hash);
-
 // 4) Read the wire format back.
 await new Promise((r) => setTimeout(r, 3000));
 const sessionActorId = key.k1(sessionSigner.address).actorId;
 const managerActorId = key.trustedExecutor(manager).actorId;
+console.log(" actor payload post change (session key actorId):", sessionActorId);
 
 const [sessionBound, managerBound] = await Promise.all([
   isActor8130(client, { account: account.address, actorId: sessionActorId, accountConfiguration: accountConfig }),
