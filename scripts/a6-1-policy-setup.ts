@@ -58,7 +58,10 @@ const change = await account.change(
   [
     authorizeActor(key.trustedExecutor(manager), { scope: actorScope.sender }),
     authorizeActor(key.k1(sessionSigner.address), {
-      scope: actorScope.policy | actorScope.nonce,
+      // selfPayer is REQUIRED for the key to send a self-paid tx: it means "this
+      // actor may make the ACCOUNT pay its gas". Without it the key can only ever
+      // move when a payer sponsors it (policy|nonce = sponsored-only key).
+      scope: actorScope.policy | actorScope.nonce | actorScope.selfPayer,
       expiry: VALID_UNTIL,
       policy: session.actorPolicy,
     }),
@@ -73,7 +76,24 @@ console.log("  status:", receipt.status, "gasUsed:", receipt.gasUsed, "hash:", h
 await new Promise((r) => setTimeout(r, 3000));
 const sessionActorId = key.k1(sessionSigner.address).actorId;
 const managerActorId = key.trustedExecutor(manager).actorId;
-console.log(" actor payload post change (session key actorId):", sessionActorId);
+// The FULL actor payload as the account now stores it, in one object.
+const dumpActor = async (label: string, actorId: Hex) => {
+  const [bound, config, policy] = await Promise.all([
+    isActor8130(client, { account: account.address, actorId, accountConfiguration: accountConfig }),
+    getActorConfig8130(client, { account: account.address, actorId, accountConfiguration: accountConfig }),
+    getPolicy8130(client, { account: account.address, actorId, accountConfiguration: accountConfig }),
+  ]);
+  const actor = {
+    label, actorId, bound,
+    config: { ...config, scopeHex: `0x${config.scope.toString(16).padStart(2, "0")}`, scopeBits: `0b${config.scope.toString(2).padStart(8, "0")}` },
+    policy: { manager: policy.target, commitment: policy.commitment },
+    policyDataOnWire: policy.target === "0x0000000000000000000000000000000000000000" ? null : concat([policy.target, policy.commitment]),
+  };
+  console.log(`\n actor payload post change — ${label}:`);
+  console.log(JSON.stringify(actor, (k, v) => (typeof v === "bigint" ? String(v) : v), 2));
+};
+await dumpActor("session key", sessionActorId);
+await dumpActor("manager (trusted executor)", managerActorId);
 
 const [sessionBound, managerBound] = await Promise.all([
   isActor8130(client, { account: account.address, actorId: sessionActorId, accountConfiguration: accountConfig }),
