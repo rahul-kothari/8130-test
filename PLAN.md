@@ -169,6 +169,23 @@ on a real authorized policy actor (84 B actorData).
   - **Sponsored griefing:** payer sponsors a session-key tx the policy rejects —
     who pays the gas? (economic attack on payers).
 
+**A6.4 — Tabled discussions (write-ups, no new chain work needed).** Both were
+measured during A6.1/A6.2 and deliberately deferred for a proper discussion:
+- **Gas economics of a policy.** Measured: 111,164 gas via session key vs 40,607
+  direct (first spend), 93,580 steady-state; decomposed into 5,916 calldata +
+  17,608 cold-slot SSTORE + ~44k call-chain. Size scaling ~297 gas per extra
+  allowlisted recipient PER TX. Discussion owed: when is a session key worth it,
+  what shape of policy is affordable, and the merkle-proof alternative for large
+  allowlists. Data in `a6-2-gas-decomp.ts`.
+- **Failure taxonomy: dropped vs reverted vs mined-but-lying.** Four outcomes
+  observed across A3 + A6: (1) rejected at send/validation — no receipt at all
+  (scope violations, bad account changes); (2) mined `status 0x0` — policy
+  violations, manager bypass; (3) mined `status 0x1` but misleading — A3's
+  partial-commit phases, and account changes applying independently of status;
+  (4) silently dropped — a Vibenet bug, not semantics. Discussion owed: what an
+  integrator must actually check to know what happened, and why `receipt.status`
+  is never sufficient. Feeds B2 #8.
+
 **A6.3 — Recovery (design/paper, fully unblocked).** No native social recovery.
 Building blocks: guardian actor + `lockCall`/`initiateUnlockCall` (unlockDelay ≥ 1).
 The dilemma to write up: a guardian able to authorize a new admin (= config change;
