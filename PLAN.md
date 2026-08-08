@@ -15,7 +15,16 @@ feedback for the Base team. Two demos + a written feedback doc.
 - [x] A3 — Execution & receipt semantics — call phases (partial commit / atomic / skip) + account-change independence; `receipt.status` is a lossy summary, `phaseStatuses` is the truth.
 - [x] A4 — Quasi-multisig + Safe comparison — 1-of-N not M-of-N (one `sender_auth`; no threshold bit → M-of-N needs a contract-actor manager); fresh 8130 matches a 1-of-1 Safe, upgraded EOA can't (permanent 7702 root, A2). Docs-only; see FEEDBACK.
 - [x] A5 — Scopes & restrictions deep-dive — the scope byte is a 5-bit protocol enum (`SENDER 0x01`, `POLICY 0x02`, `NONCE 0x04`, `SELF_PAYER 0x08`, `SPONSOR_PAYER 0x10`; `0x20/0x40/0x80` spare); `0x00 == admin`. No `SIGNATURE`/`CONFIG` bit — those ride on admin OR a SENDER-without-policy (the gotcha). Sequenced nonces need admin or `SCOPE_NONCE`; else nonce-free-only. Self-pay is the default. Docs-only (source walkthrough, no restricted actor minted on-chain); see FEEDBACK.
-- [ ] A6 — Policy construction + session keys (incl. DeFi session-key policy + griefing test) — **BLOCKED (2026-07-30)**: Vibenet reset + redeployed; the node still enshrines the OLD `ACCOUNT_CONFIG_ADDRESS` (codeless) while `AccountConfiguration` moved, so ALL config ops silently no-op — fresh CREATE2 accounts brick on their 2nd tx and `authorizeActor` is dropped without error. Only the EOA/7702 path works. `lib/deployment.ts` now reads the live map from `api.vibes.base.org/api/vibenet/contracts` and refuses to run on the mismatch. See FEEDBACK.
+- [ ] A6 — Policy construction + session keys. **A6.1 DONE** (wire format, scope
+  matrix, actor lookup). **A6.2 DONE** (DeFi policy, enforcement, gas, sponsored
+  griefing). Remaining, in this order:
+  1. **Read + understand the A6.2 scripts** (Rahul) → then decide which to keep/merge.
+  2. **A6.4** — the two tabled write-ups (gas economics; failure taxonomy).
+  3. **A6.3** — recovery (design/paper).
+  4. **Fix FEEDBACK.md** — consolidate + tidy the A6 findings.
+  *(The 2026-07-30 blocker — node enshrining a codeless `ACCOUNT_CONFIG_ADDRESS` —
+  was fixed by Base on their next deploy; config ops verified working again.
+  `lib/deployment.ts` reads the live map and still refuses to run on a mismatch.)*
 - [ ] A7 — Config privacy — can the controlling signer be hidden?
 - [ ] A8 — Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
 - [ ] B1 — Vault UX: legacy vs sponsored batch
