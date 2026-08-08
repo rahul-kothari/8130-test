@@ -123,21 +123,58 @@ scope → capability table. Feeds A8 and dapp guidance.
 
 ### A6. Policy construction + session keys
 
-**A6.1 — Policy construction + wire deep-dive.** Hands-on: `encodeSessionPolicyConfig`
-→ `defineSessionPolicy` (commitment) → `authorizeActor({ scope: policy, policy })`;
-then read back `getPolicyManager` / `getPolicyCommitment` / `getActorConfig`.
-Document that config stores only `policyData = manager(20) || commitment(32)` (52 B)
-and that the full config is supplied at execute time (`PolicyBinding`, recomputed +
-matched by the manager).
+Split into a **read-only track (runnable NOW)** — the policy contracts ARE deployed
+and their gating views are `pure`/`view`, so decision logic is testable via
+`eth_call` — and a **deferred track** (anything needing `authorizeActor`, blocked
+on the node/contract mismatch).
+
+**A6.1 — Policy construction + wire deep-dive.** `encodeSessionPolicyConfig`
+→ `defineSessionPolicy` (commitment) → `authorizeActor({ scope: policy, policy })`.
+Read-only increments:
+1. Commitment cross-check + wire sizes: viem's offline `commitmentOf` vs the
+   deployed manager's, across small/medium/large configs; show `policyData =
+   manager(20) || commitment(32)` = 52 B constant while `policyConfig` grows;
+   measure session-key `executeCall` calldata vs a direct call (feeds the gas
+   question below). Script: `scripts/a6-1-policy-wire.ts`.
+2. Scope contradiction: skill says session key = `POLICY|NONCE` "NOT sender";
+   viem's own `defineSessionPolicy` example says `sender` + policy. Which is safe
+   (per A5, SENDER-without-policy can reconfigure the account)? Also: does
+   `trustedExecutorAuthenticator` (`0xbe114b…`, not in /contracts) have code?
+3. `policyType` contradiction: `defineSessionPolicy` takes/returns `policyType`,
+   but the config ABI comment says policy presence IS the `SCOPE_POLICY` bit and
+   there is no policyType field. Resolve from source; feedback either way.
+Deferred: read back `getPolicyManager` / `getPolicyCommitment` / `getActorConfig`
+on a real authorized policy actor (84 B actorData).
 
 **A6.2 — DeFi session-key policies + griefing test.** Builds on A6.1.
-- `defineSessionPolicy`: trading key ≤100 USDC/week, call scopes pinned to
-  contract+selector, recipient allowlist; register PolicyManager (SENDER) +
-  session key (POLICY|NONCE) in one signed change.
-- Expiring key (expiry timestamp).
-- Griefing test: deliberately exceed the spend limit → confirm on-chain rejection.
+- Policy: trading key ≤100 USDV/week, call scope pinned to (USDV, `transfer`),
+  recipient allowlist, expiry.
+- NOW (read-only): truth-table the deployed `SessionPolicy` gating views —
+  `isTargetAllowed` / `getSelectorRule` / `isRecipientAllowed` / `getTokenLimit` /
+  `getCurrentSpend` — allowed vs denied target/selector/recipient, limit set/unset.
+- Deferred (needs authorizeActor):
+  - **Gas cost of a policy [Rahul]:** does a policy cost extra on EVERY tx, and is
+    the extra constant regardless of policy content? Hypothesis from source:
+    constant execution floor (extra hop account→manager→executeBatch + commitment
+    recompute + spend SSTORE) + linear calldata cost (full config in every tx —
+    dominant on an L2). Size half measured in A6.1 inc 1; gas half here.
+  - Griefing: exceed the spend limit → revert or SKIP? (`ExecutionSkipped` event
+    exists — skip semantics would rhyme with A3's lossy receipts.)
+  - **Spend-keyed-by-commitment footguns:** `getCurrentSpend(commitment, limit)` —
+    (a) two actors sharing a commitment share one budget? (b) revoke + re-authorize
+    the same commitment resumes with budget already spent (key rotation inherits
+    spend unless the salt changes)?
+  - **Tumbling vs rolling window:** `PeriodUsage{start,end,spend}` looks tumbling —
+    100/week may permit ~200 across a period boundary.
+  - **Sponsored griefing:** payer sponsors a session-key tx the policy rejects —
+    who pays the gas? (economic attack on payers).
 
-a6.3 - RECOVERY!
+**A6.3 — Recovery (design/paper, fully unblocked).** No native social recovery.
+Building blocks: guardian actor + `lockCall`/`initiateUnlockCall` (unlockDelay ≥ 1).
+The dilemma to write up: a guardian able to authorize a new admin (= config change;
+per A5 that means admin or SENDER-without-policy) can also TAKE the account — the
+timelock is a challenge window, not a fix. Compare vs Safe recovery modules; note
+per A2 it's all moot on an upgraded EOA (permanent 7702 root).
 
 ### A7. Config privacy — can the controlling signer be hidden?
 On-chain, each actor exposes only `actorId` (32 bytes) + `authenticator` + scope

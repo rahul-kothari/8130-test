@@ -84,6 +84,11 @@ redirect properly instead of 404.
   contract that isn't there — and the commitment still computes fine, so it fails
   later at execute, not at authorize. Default should be chain-derived or required.
 
+## Session policies (a6)
+- **A policy taxes EVERY session-key tx, linearly in policy size — and it's undocumented.** The account stores only 52 B (`manager(20) || commitment(32)`), but the session key must ship the FULL `PolicyBinding` (whole rule set) in calldata on every single tx, and the manager re-hashes it each time. Measured on the deployed contracts (read-only): the same 1-USDV transfer is 68 B sent by an admin vs 740 B / 1124 B / 2692 B via a session key with an empty / realistic / 50-recipient policy. Overhead = exactly **580 B fixed wrapper + len(policyConfig)**, per tx, forever. `commitmentOf` alone estimates 27k/33k/50k gas across those sizes. On an OP-stack chain calldata drives the L1 data fee, so a fat allowlist is a recurring per-tx cost, not a one-time authorize cost. Docs should say this; big allowlists probably want a merkle-proof policy variant instead.
+- **Good news: commitment parity holds.** viem's offline `commitmentOf` == the deployed `PolicyManager.commitmentOf` byte-for-byte across all three config sizes, and `salt` cleanly separates identical rule sets into distinct commitments.
+- Vibenet backend build bumped `a49cb0ad7` → `5761d838a` mid-day while the node/contract mismatch (below) stayed broken — deploys are happening, so hopefully the fix ships soon.
+
 ## 🔴 BLOCKER: the node and the contracts disagree — every 8130 account is bricked
 
 Worse than stale addresses. On build `a49cb0ad7` the execution client still

@@ -12,8 +12,12 @@ import {
   type NewSmartAccount8130Parameters,
 } from "viem/experimental/eip8130";
 import { client } from "./chain.ts";
-import { deployment, vibenetCommit } from "./deployment.ts";
+import { assertConfigUsable, deployment, vibenetCommit } from "./deployment.ts";
 import { fund } from "./fund.ts";
+
+// Everything in this module creates accounts or changes config — refuse to run
+// while the node/contract mismatch would silently brick them (see FEEDBACK.md).
+assertConfigUsable();
 
 /** Fund fresh EOAs via the FUNDER_KEY gas tank (falls back to the faucet). */
 export { fund };

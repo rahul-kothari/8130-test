@@ -47,18 +47,27 @@ export const deployment = {
 // If the deployed AccountConfiguration is at a DIFFERENT address than the one the
 // client enshrines, 8130 config operations don't revert — they hit a codeless
 // address, return empty, and no-op. Accounts then create with `status 0x1` and brick
-// on their second tx (`actor is not bound`), funds included. Refuse to run.
+// on their second tx (`actor is not bound`), funds included.
+//
+// lib/aa.ts calls `assertConfigUsable()` on import, so every account-op script
+// refuses to run. Read-only work against the (healthy) policy contracts may import
+// this module directly and proceed despite `nodeConfigMismatch`.
+export let nodeConfigMismatch: string | null = null;
 if (nodeAccountConfiguration.toLowerCase() !== c.AccountConfiguration.toLowerCase()) {
   const enshrinedCode = await client.getCode({ address: nodeAccountConfiguration });
   if (!enshrinedCode || enshrinedCode === "0x")
-    throw new Error(
+    nodeConfigMismatch =
       `Vibenet node/contract mismatch — 8130 config operations are BROKEN.\n` +
-        `  client enshrines : ${nodeAccountConfiguration} (no code)\n` +
-        `  /contracts says  : ${c.AccountConfiguration}\n` +
-        `  vibenet build    : ${live._commit}\n` +
-        `Accounts will create with status 0x1 and brick on their 2nd tx. Only the\n` +
-        `EOA/7702 path (delegate + batched calls) works. See FEEDBACK.md.`,
-    );
+      `  client enshrines : ${nodeAccountConfiguration} (no code)\n` +
+      `  /contracts says  : ${c.AccountConfiguration}\n` +
+      `  vibenet build    : ${live._commit}\n` +
+      `Accounts will create with status 0x1 and brick on their 2nd tx. Only the\n` +
+      `EOA/7702 path (delegate + batched calls) works. See FEEDBACK.md.`;
+}
+
+/** Throw if account/config operations would silently no-op. */
+export function assertConfigUsable() {
+  if (nodeConfigMismatch) throw new Error(nodeConfigMismatch);
 }
 
 const missing: string[] = [];
