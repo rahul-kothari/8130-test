@@ -178,22 +178,58 @@ on a real authorized policy actor (84 B actorData).
   - **Sponsored griefing:** payer sponsors a session-key tx the policy rejects —
     who pays the gas? (economic attack on payers).
 
-**A6.4 — Tabled discussions (write-ups, no new chain work needed).** Both were
-measured during A6.1/A6.2 and deliberately deferred for a proper discussion:
-- **Gas economics of a policy.** Measured: 111,164 gas via session key vs 40,607
-  direct (first spend), 93,580 steady-state; decomposed into 5,916 calldata +
-  17,608 cold-slot SSTORE + ~44k call-chain. Size scaling ~297 gas per extra
-  allowlisted recipient PER TX. Discussion owed: when is a session key worth it,
-  what shape of policy is affordable, and the merkle-proof alternative for large
-  allowlists. Data in `a6-2-gas-decomp.ts`.
-- **Failure taxonomy: dropped vs reverted vs mined-but-lying.** Four outcomes
-  observed across A3 + A6: (1) rejected at send/validation — no receipt at all
-  (scope violations, bad account changes); (2) mined `status 0x0` — policy
-  violations, manager bypass; (3) mined `status 0x1` but misleading — A3's
-  partial-commit phases, and account changes applying independently of status;
-  (4) silently dropped — a Vibenet bug, not semantics. Discussion owed: what an
-  integrator must actually check to know what happened, and why `receipt.status`
-  is never sufficient. Feeds B2 #8.
+**A6.4 — Tabled discussions.** All measurements below are DONE; the scripts that
+produced them (`a6-2-session-key.ts`, `a6-2-gas-decomp.ts`) have been deleted, so
+this section is now the record. **Delete this content once we've had the
+discussion.**
+
+*(i) Gas economics of a policy.* Same 1-USDV transfer, measured:
+
+| | gas | calldata |
+|---|---|---|
+| admin sends directly (no policy) | 40,619 | 68 B (380 gas) |
+| session key, 1st spend (cold slot) | 111,188 | 1,124 B (6,296 gas) |
+| session key, later spends (warm) | 93,580 | 1,124 B |
+| session key, 50-addr allowlist, cold | 125,754 | 2,692 B (13,156 gas) |
+
+Decomposition: total overhead 70,569 = **5,916 calldata** + **17,608 one-time
+cold-slot SSTORE** (0→nonzero on the spend counter) + **~44k call chain**
+(account→manager→policy→back into account→token, plus ABI-decoding the rules and
+recomputing the commitment). Steady state is **52,961 gas extra on every tx** —
+a 2.3x multiplier. Authorizing costs 151,936 once (manager + 1 key).
+Size scaling: 1,568 extra rule bytes = 14,566 gas, of which only 6,860 is
+calldata → **~297 gas per allowlisted recipient, per transaction, forever**.
+Discussion owed: when is a session key worth 2.3x, what policy shapes are
+affordable, and whether Base should ship a merkle-proof policy variant so large
+allowlists send one leaf + proof instead of the whole list.
+
+*(ii) Enforcement: what the policy actually refuses, and how.* Policy was
+≤100 USDV/week, `transfer` only on USDV, one allowlisted recipient:
+
+| attempt | outcome |
+|---|---|
+| transfer to the allowlisted recipient | `status 0x1`, 10 USDV moved, `PolicyExecuted` emitted, spend counter → 10 USDV |
+| **recipient NOT on the allowlist** | `status 0x0`, nothing moved, **no manager event**, spend counter untouched |
+| **wrong selector** (`approve` instead of `transfer`) | `status 0x0`, nothing moved, no event |
+| **over the weekly limit** (95 more on top of 10) | `status 0x0`, nothing moved, spend stays 10 USDV |
+| **bypass**: call the token directly, skipping the manager | `status 0x0` at ~30k gas, 3/3 attempts |
+
+Key points for the discussion: violations **revert, they do not silently skip**
+(I expected skip — an `ExecutionSkipped` event exists in the manager ABI but is
+unused on the single-`execute` path); a rejected attempt **does not consume
+budget**; and a "different allowlist" is simply a different rule set → different
+commitment → the account would have to authorize it separately, so there is no
+way for a key to reach an allowlist it wasn't granted.
+
+*(iii) Failure taxonomy: dropped vs reverted vs mined-but-lying.* Four outcomes
+across A3 + A6: (1) **rejected at validation** — throws at send, no hash, no
+receipt (scope violations, bad account changes); (2) **mined `status 0x0`** —
+policy violations, bypass, ordinary reverts; (3) **mined `status 0x1` but
+misleading** — A3's partial-commit phases, and account changes applying
+independently of `status` entirely; (4) **silently dropped** — a Vibenet bug, not
+semantics, which imitated (1) twice and cost me two wrong conclusions.
+Discussion owed: what an integrator must actually check to know what happened,
+and why `receipt.status` alone is never sufficient. Feeds B2 #8.
 
 **A6.3 — Recovery (design/paper, fully unblocked).** No native social recovery.
 Building blocks: guardian actor + `lockCall`/`initiateUnlockCall` (unlockDelay ≥ 1).

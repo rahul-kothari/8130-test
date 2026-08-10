@@ -1,8 +1,9 @@
 /**
- * Can you go actor -> account, and account -> actor? And is there an audit log?
- *
- * Nomenclature: ACCOUNT = the 8130 smart account. ACTOR = a key/EOA/contract
- * allowed to act on it.
+ * Nomenclature: ACCOUNT = the 8130 smart account. 
+ * ACTOR = a key/EOA/contract allowed to act on it.
+ * Account can have multiple actors (session keys etc)
+ * 
+ * Q: Can you go actor -> account, and account -> actor? And is there an audit log?
  *
  * Config state is stored in the AccountConfiguration system contract, keyed by
  * (account, actorId). Every read (isActor / getActorConfig / getPolicy) needs an
