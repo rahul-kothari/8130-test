@@ -1,5 +1,5 @@
 /**
- * Two questions:
+ * Exploring session keys syntaxes - nonces and signers
  *
  * 1) ARE NONCE CHANNELS INDEPENDENT? `nonceKey` selects a channel; each channel
  *    is supposed to keep its own auto-incrementing counter (2D nonces). An

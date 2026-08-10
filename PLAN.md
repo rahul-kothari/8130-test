@@ -15,16 +15,7 @@ feedback for the Base team. Two demos + a written feedback doc.
 - [x] A3 — Execution & receipt semantics — call phases (partial commit / atomic / skip) + account-change independence; `receipt.status` is a lossy summary, `phaseStatuses` is the truth.
 - [x] A4 — Quasi-multisig + Safe comparison — 1-of-N not M-of-N (one `sender_auth`; no threshold bit → M-of-N needs a contract-actor manager); fresh 8130 matches a 1-of-1 Safe, upgraded EOA can't (permanent 7702 root, A2). Docs-only; see FEEDBACK.
 - [x] A5 — Scopes & restrictions deep-dive — the scope byte is a 5-bit protocol enum (`SENDER 0x01`, `POLICY 0x02`, `NONCE 0x04`, `SELF_PAYER 0x08`, `SPONSOR_PAYER 0x10`; `0x20/0x40/0x80` spare); `0x00 == admin`. No `SIGNATURE`/`CONFIG` bit — those ride on admin OR a SENDER-without-policy (the gotcha). Sequenced nonces need admin or `SCOPE_NONCE`; else nonce-free-only. Self-pay is the default. Docs-only (source walkthrough, no restricted actor minted on-chain); see FEEDBACK.
-- [ ] A6 — Policy construction + session keys. **A6.1 DONE** (wire format, scope
-  matrix, actor lookup). **A6.2 DONE** (DeFi policy, enforcement, gas, sponsored
-  griefing). Remaining, in this order:
-  1. **Read + understand the A6.2 scripts** (Rahul) → then decide which to keep/merge.
-  2. **A6.4** — the two tabled write-ups (gas economics; failure taxonomy).
-  3. **A6.3** — recovery (design/paper).
-  4. **Fix FEEDBACK.md** — consolidate + tidy the A6 findings.
-  *(The 2026-07-30 blocker — node enshrining a codeless `ACCOUNT_CONFIG_ADDRESS` —
-  was fixed by Base on their next deploy; config ops verified working again.
-  `lib/deployment.ts` reads the live map and still refuses to run on a mismatch.)*
+- [~] A6 — Policy construction + session keys — A6.1/A6.2/A6.4 done: rules are never stored on chain (account keeps only `manager(20)||commitment(32)` = 52 B, the hash); only `SELF_PAYER` decides whether a key can send self-paid, so `policy|nonce` is sponsored-only, `SENDER` is redundant; enforcement holds on all four attacks (`status 0x0`, no budget consumed) but a doomed SPONSORED call still bills the payer; ~53k extra gas/tx and storing the rules instead would be strictly worse. **A6.3 (recovery) remaining.**
 - [ ] A7 — Config privacy — can the controlling signer be hidden?
 - [ ] A8 — Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
 - [ ] B1 — Vault UX: legacy vs sponsored batch
@@ -130,106 +121,64 @@ the gotcha that a plain `sender` key with no policy can STILL reconfigure the
 account (config rights ride on admin OR sender-without-policy). Deliverable: a
 scope → capability table. Feeds A8 and dapp guidance.
 
-### A6. Policy construction + session keys
+### A6. Policy construction + session keys — A6.1/A6.2/A6.4 DONE
 
-Split into a **read-only track (runnable NOW)** — the policy contracts ARE deployed
-and their gating views are `pure`/`view`, so decision logic is testable via
-`eth_call` — and a **deferred track** (anything needing `authorizeActor`, blocked
-on the node/contract mismatch).
+Session keys are a restricted actor whose every call is forced through a policy
+manager. Setup deploys NOTHING: `PolicyManager` + `SessionPolicy` are already on
+chain, and authorizing is ONE signed change carrying TWO actors — the manager as a
+`trustedExecutor` (scope SENDER, proves itself by `msg.sender`, not a signature)
+and the key itself (scope POLICY, + policy). Scripts:
+`a6-1-four-diff-policies-on-one-account.ts`, `a6-1-actor-lookup.ts`,
+`a6-1-who-pays-and-nonces.ts`, `a6-1-nonce-channels-and-signers.ts`,
+`a6-2-sponsorship-and-griefing.ts`, `account-dump.ts`,
+`policy-gas-model.ts`.
 
-**A6.1 — Policy construction + wire deep-dive.** `encodeSessionPolicyConfig`
-→ `defineSessionPolicy` (commitment) → `authorizeActor({ scope: policy, policy })`.
-Read-only increments:
-1. Commitment cross-check + wire sizes: viem's offline `commitmentOf` vs the
-   deployed manager's, across small/medium/large configs; show `policyData =
-   manager(20) || commitment(32)` = 52 B constant while `policyConfig` grows;
-   measure session-key `executeCall` calldata vs a direct call (feeds the gas
-   question below). Script: `scripts/a6-1-policy-wire.ts`.
-2. Scope contradiction: skill says session key = `POLICY|NONCE` "NOT sender";
-   viem's own `defineSessionPolicy` example says `sender` + policy. Which is safe
-   (per A5, SENDER-without-policy can reconfigure the account)? Also: does
-   `trustedExecutorAuthenticator` (`0xbe114b…`, not in /contracts) have code?
-3. `policyType` contradiction: `defineSessionPolicy` takes/returns `policyType`,
-   but the config ABI comment says policy presence IS the `SCOPE_POLICY` bit and
-   there is no policyType field. Resolve from source; feedback either way.
-Deferred: read back `getPolicyManager` / `getPolicyCommitment` / `getActorConfig`
-on a real authorized policy actor (84 B actorData).
+**A6.1 — Wire format & scopes — DONE.**
+- The account stores only `policyData = manager(20) || commitment(32)` (52 B);
+  the rule set is NEVER on chain, only its hash. Full actor record is 32 B
+  (`authenticator||scope||expiry||reserved`), 84 B with a policy.
+- viem's offline `commitmentOf` == the deployed manager's, byte-for-byte.
+  `salt` gives identical rules a distinct identity (and a separate budget).
+- **Scope: only `SELF_PAYER` decides accept vs reject.** `policy|nonce` (what the
+  skill file recommends) CANNOT send self-paid — but it isn't broken, it's
+  *sponsored-only*. `SENDER` is silently redundant; `NONCE` only picks ordered vs
+  nonce-free. `policyType` is vestigial — presence is the `SCOPE_POLICY` bit.
+- **`actorId` = the ACTOR's own address**, left-aligned (so k1 actors leak the
+  signer address — feeds A7). Config is keyed `(account, actorId)` in
+  AccountConfiguration.
+- **No enumeration**: nothing lists an account's actors. But both event topics are
+  indexed, so account→actors, actor→accounts, and a full changelog all reconstruct
+  from `ActorAuthorized`/`ActorRevoked` logs.
+- **The account pays for everything** — its own `account.change` included. The
+  signing key is never the sender and never pays. `nonceKey` is a CHANNEL id, not
+  a nonce; channels are independent (apparent cross-talk was stale RPC reads).
 
-**A6.2 — DeFi session-key policies + griefing test.** Builds on A6.1.
-- Policy: trading key ≤100 USDV/week, call scope pinned to (USDV, `transfer`),
-  recipient allowlist, expiry.
-- NOW (read-only): truth-table the deployed `SessionPolicy` gating views —
-  `isTargetAllowed` / `getSelectorRule` / `isRecipientAllowed` / `getTokenLimit` /
-  `getCurrentSpend` — allowed vs denied target/selector/recipient, limit set/unset.
-- Deferred (needs authorizeActor):
-  - **Gas cost of a policy [Rahul]:** does a policy cost extra on EVERY tx, and is
-    the extra constant regardless of policy content? Hypothesis from source:
-    constant execution floor (extra hop account→manager→executeBatch + commitment
-    recompute + spend SSTORE) + linear calldata cost (full config in every tx —
-    dominant on an L2). Size half measured in A6.1 inc 1; gas half here.
-  - Griefing: exceed the spend limit → revert or SKIP? (`ExecutionSkipped` event
-    exists — skip semantics would rhyme with A3's lossy receipts.)
-  - **Spend-keyed-by-commitment footguns:** `getCurrentSpend(commitment, limit)` —
-    (a) two actors sharing a commitment share one budget? (b) revoke + re-authorize
-    the same commitment resumes with budget already spent (key rotation inherits
-    spend unless the salt changes)?
-  - **Tumbling vs rolling window:** `PeriodUsage{start,end,spend}` looks tumbling —
-    100/week may permit ~200 across a period boundary.
-  - **Sponsored griefing:** payer sponsors a session-key tx the policy rejects —
-    who pays the gas? (economic attack on payers).
+**A6.2 — DeFi policy + griefing — DONE.** ≤100 USDV/week, `transfer`-only on USDV,
+one allowlisted recipient, 7-day expiry.
+- **Enforcement holds.** Wrong recipient / wrong selector / over-limit / bypassing
+  the manager all mine `status 0x0`, move nothing, and consume no budget. Three
+  independent layers: protocol forces the target to the manager, manager checks the
+  rules hash to the signed commitment, policy evaluates the action.
+- **Sponsored griefing is real**: a doomed sponsored call still mines and the PAYER
+  pays (0.000129 ETH; account 0). Policy is checked after the payer commits.
+- Footguns: spend is keyed by COMMITMENT so two keys sharing rules share one
+  budget; the window is TUMBLING, so 100/week permits ~200 across a boundary.
 
-**A6.4 — Tabled discussions.** All measurements below are DONE; the scripts that
-produced them (`a6-2-session-key.ts`, `a6-2-gas-decomp.ts`) have been deleted, so
-this section is now the record. **Delete this content once we've had the
-discussion.**
+**A6.4 — Gas economics — DONE, and it vindicates the design.** A session key costs
+~53k extra gas steady-state (93,580 vs 40,619) plus 1,124 B calldata vs 68.
+Decomposed: 5,916 calldata + 17,608 one-time cold SSTORE + ~44k call chain.
+We modelled the obvious fix and it LOSES: storing the rules costs 35,700 gas/tx
+(17 cold SLOADs @2,100/word) vs 2,932 to re-send them — recurring, so it never
+pays back. Still open: 481 of 544 config bytes are ABI padding, a merkle root
+would make big allowlists O(log n), and on an L2 the L1 data fee could flip the
+trade above ~12x. (Earlier "break-even at ~57 txs" was wrong — it compared a
+one-time cost against a recurring one.)
 
-*(i) Gas economics of a policy.* Same 1-USDV transfer, measured:
-
-| | gas | calldata |
-|---|---|---|
-| admin sends directly (no policy) | 40,619 | 68 B (380 gas) |
-| session key, 1st spend (cold slot) | 111,188 | 1,124 B (6,296 gas) |
-| session key, later spends (warm) | 93,580 | 1,124 B |
-| session key, 50-addr allowlist, cold | 125,754 | 2,692 B (13,156 gas) |
-
-Decomposition: total overhead 70,569 = **5,916 calldata** + **17,608 one-time
-cold-slot SSTORE** (0→nonzero on the spend counter) + **~44k call chain**
-(account→manager→policy→back into account→token, plus ABI-decoding the rules and
-recomputing the commitment). Steady state is **52,961 gas extra on every tx** —
-a 2.3x multiplier. Authorizing costs 151,936 once (manager + 1 key).
-Size scaling: 1,568 extra rule bytes = 14,566 gas, of which only 6,860 is
-calldata → **~297 gas per allowlisted recipient, per transaction, forever**.
-Discussion owed: when is a session key worth 2.3x, what policy shapes are
-affordable, and whether Base should ship a merkle-proof policy variant so large
-allowlists send one leaf + proof instead of the whole list.
-
-*(ii) Enforcement: what the policy actually refuses, and how.* Policy was
-≤100 USDV/week, `transfer` only on USDV, one allowlisted recipient:
-
-| attempt | outcome |
-|---|---|
-| transfer to the allowlisted recipient | `status 0x1`, 10 USDV moved, `PolicyExecuted` emitted, spend counter → 10 USDV |
-| **recipient NOT on the allowlist** | `status 0x0`, nothing moved, **no manager event**, spend counter untouched |
-| **wrong selector** (`approve` instead of `transfer`) | `status 0x0`, nothing moved, no event |
-| **over the weekly limit** (95 more on top of 10) | `status 0x0`, nothing moved, spend stays 10 USDV |
-| **bypass**: call the token directly, skipping the manager | `status 0x0` at ~30k gas, 3/3 attempts |
-
-Key points for the discussion: violations **revert, they do not silently skip**
-(I expected skip — an `ExecutionSkipped` event exists in the manager ABI but is
-unused on the single-`execute` path); a rejected attempt **does not consume
-budget**; and a "different allowlist" is simply a different rule set → different
-commitment → the account would have to authorize it separately, so there is no
-way for a key to reach an allowlist it wasn't granted.
-
-*(iii) Failure taxonomy: dropped vs reverted vs mined-but-lying.* Four outcomes
-across A3 + A6: (1) **rejected at validation** — throws at send, no hash, no
-receipt (scope violations, bad account changes); (2) **mined `status 0x0`** —
-policy violations, bypass, ordinary reverts; (3) **mined `status 0x1` but
-misleading** — A3's partial-commit phases, and account changes applying
-independently of `status` entirely; (4) **silently dropped** — a Vibenet bug, not
-semantics, which imitated (1) twice and cost me two wrong conclusions.
-Discussion owed: what an integrator must actually check to know what happened,
-and why `receipt.status` alone is never sufficient. Feeds B2 #8.
+Also settled here: the **failure taxonomy** — rejected-at-validation (throws, no
+receipt, no gas) vs mined-`0x0` (reverted, gas spent) vs mined-`0x1`-but-lying
+(A3 phases; account changes apply independently of status) vs silently dropped (a
+Vibenet bug that imitates the first). `receipt.status` alone is never sufficient.
+Feeds B2 #8.
 
 **A6.3 — Recovery (design/paper, fully unblocked).** No native social recovery.
 Building blocks: guardian actor + `lockCall`/`initiateUnlockCall` (unlockDelay ≥ 1).
