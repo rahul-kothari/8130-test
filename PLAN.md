@@ -122,30 +122,18 @@ account (config rights ride on admin OR sender-without-policy). Deliverable: a
 scope → capability table. Feeds A8 and dapp guidance.
 
 ### A6. Policy construction + session keys — DONE except A6.3
-A session key is a restricted actor whose every call is forced through a policy
-manager. Deploys NOTHING (`PolicyManager` + `SessionPolicy` are already on chain);
-authorizing is ONE signed change with TWO actors — the manager as a
-`trustedExecutor` (SENDER, proves itself by `msg.sender` not a signature) and the
-key itself (POLICY + policy). Scripts: `a6-1-*`,
-`a6-2-sponsorship-and-griefing.ts`, `account-dump.ts`, `policy-gas-model.ts`.
-- **Rules are never stored.** The account keeps `manager(20)||commitment(32)` =
-  52 B; the full rule set rides in calldata every tx and is re-hashed. `salt`
-  splits identical rules into distinct budgets.
-- **Only `SELF_PAYER` decides if a key can send self-paid.** `policy|nonce` (the
-  skill file's advice) can't — but it isn't broken, it's *sponsored-only*.
-  `SENDER` is redundant; `NONCE` only picks ordered vs nonce-free.
-- **Enforcement holds** — wrong recipient/selector/over-limit/manager-bypass all
-  mine `status 0x0`, move nothing, consume no budget. But scope is checked at
-  validation (free) and policy only at execution (gas spent), so a doomed
-  SPONSORED call still bills the payer. Footguns: spend is keyed by COMMITMENT
-  (shared rules = shared budget); the window is TUMBLING, not rolling.
-- **Gas ~53k extra/tx**, and storing the rules instead would be strictly worse
-  (35,700 of cold SLOADs vs 2,932 of calldata, both recurring) — design is sound.
-- `actorId` = the actor's own address, so k1 actors leak the signer (feeds A7).
-  Nothing lists an account's actors, but indexed events reconstruct
-  account→actors, actor→accounts, and a full changelog. The ACCOUNT pays for
-  everything, its own config changes included. Failure taxonomy (validation-drop
-  vs revert vs Vibenet's silent drop) feeds B2 #8.
+Explore session key stuff and policies!
+- Creating a session key Deploys NOTHING (`PolicyManager` + `SessionPolicy` are already on chain);
+- authorizing is ONE signed change with TWO actors — the manager as a `trustedExecutor` (SENDER, proves itself by `msg.sender` not a signature) and the key itself.
+- **Poliy rules Rules are never stored onchain.** The account keeps `manager(20)||commitment(32)` =
+  52 B; the full rule set rides in calldata every tx and is re-hashed. `salt` means two session keys can have same rules without digging into the same budget
+- Gas measurements: turns out due to SLOAD, sending entire policy as calldata will always be cheaper than storing onchain. 
+- Scope failures are dropped at validation time but policy failures tx revert and cost gas 
+  e.g. wrong recipient/selector/over-limit
+- Nothing lists an account's actors, but indexed events reconstruct account→actors, actor→accounts, and a full changelog. 
+- When creating smart account you apss the admin as the signer and that is used unless you create a special sessionSigner. 
+- Session keys need scope self payer so theu can use eth in smart account to pay. Admins don't need it since scope is 0x0
+Scope is a bitmask: ref a6-1- 4-diff-policies
 
 **A6.3 — Recovery (design/paper, fully unblocked).** No native social recovery.
 Building blocks: guardian actor + `lockCall`/`initiateUnlockCall` (unlockDelay ≥ 1).
