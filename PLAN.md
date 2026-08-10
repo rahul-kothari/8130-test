@@ -26,8 +26,8 @@ feedback for the Base team. Two demos + a written feedback doc.
   was fixed by Base on their next deploy; config ops verified working again.
   `lib/deployment.ts` reads the live map and still refuses to run on a mismatch.)*
 - [ ] A7 — Config privacy — can the controlling signer be hidden?
-- [ ] A8 — Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
-- [ ] A9 — Custom PolicyManager / policy contracts to cut the per-tx gas tax
+- [ ] A8 — Custom PolicyManager / policy contracts to cut the per-tx gas tax
+- [ ] A9 — Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
 - [ ] B1 — Vault UX: legacy vs sponsored batch
 - [ ] B2 — Incompatibility gauntlet + matrix
 - [ ] (later, unscheduled) — Cross-chain probe (chainId 0, 4337 fallback)
@@ -129,7 +129,7 @@ small truth-table: `sender` vs `sender|nonce`, plus an `expiry`. Show the real
 restriction axes (ordered-nonce confinement via `SCOPE_NONCE`, expiry) and surface
 the gotcha that a plain `sender` key with no policy can STILL reconfigure the
 account (config rights ride on admin OR sender-without-policy). Deliverable: a
-scope → capability table. Feeds A8 and dapp guidance.
+scope → capability table. Feeds A9 and dapp guidance.
 
 ### A6. Policy construction + session keys
 
@@ -252,7 +252,7 @@ recoverable from public config?
 - Test both a fresh `newSmartAccount8130` and an upgraded EOA. Deliverable: what
   leaks per authenticator type; whether "key-holder anonymity" is achievable at all.
 
-### A9. Custom PolicyManager / policy contracts to cut the per-tx gas tax
+### A8. Custom PolicyManager / policy contracts to cut the per-tx gas tax
 
 A6.4(i) showed the reference design costs **52,961 extra gas on EVERY session-key
 tx, forever** (2.3x a direct call), of which ~5,916 is calldata that scales with
@@ -265,19 +265,40 @@ manager address is per-actor and fully swappable.
 Goal: build alternatives, measure them against the reference, and hand Base a
 concrete "here's what it could cost instead" table.
 
-Candidates, cheapest-to-build first:
-1. **Slimmer encoding.** The 544 B config is ~65% ABI offsets/lengths for ~60 B of
-   real information (A6.1 wire dump). A packed custom encoding should cut calldata
-   several-fold with no change to the security model. Likely the best
-   effort/benefit ratio.
-2. **Merkle-proof allowlist.** Ship one leaf + proof instead of the whole list —
-   turns the per-recipient cost from O(n) into O(log n). The fix that matters for
-   real allowlists.
-3. **Stored-config manager.** Pay ~340k once to store the config, then reference
-   it by hash. A6.4 estimated break-even at ~57 txs — verify that properly.
-4. **Fewer hops.** ~44k of the overhead is the account→manager→policy→account
-   call chain. Can a single contract be both manager and policy? Does the
-   trusted-executor callback have to be a separate hop?
+**Modelled arithmetic (`scripts/a8-gas-model.ts`, offline).** This CORRECTS the
+A6.4 guess that storing the config would break even after ~57 txs — that estimate
+counted the one-time SSTORE but forgot the RECURRING cold-SLOAD cost:
+
+| | 1 recipient (544 B, 17 words) | 50 recipients (2112 B, 66 words) |
+|---|---|---|
+| re-send config, per tx | **2,932** gas calldata | **9,792** gas calldata |
+| store once | 378,632 gas | 1,468,392 gas |
+| …then read, per tx | **35,700** (17 cold SLOADs) | **138,600** (66 cold SLOADs) |
+
+So on pure execution gas, **storing is 12–14x WORSE per transaction and never
+pays back** — cold SLOAD (2,100/word) dwarfs calldata (~172/word at this zero
+density). The reference design's "store nothing, re-send everything" is the
+right call on execution gas alone.
+
+It only flips on an L2, where calldata carries an L1 data fee that execution gas
+doesn't. Storing wins once calldata effectively costs >12.2x (case 1) / >14.2x
+(case 2) L2 execution gas — a ratio Base routinely exceeds. **This is why the
+Base Sepolia re-measurement is the prerequisite, not a nicety: it decides which
+direction the whole task goes.**
+
+Candidates, best effort/benefit first:
+1. **Slimmer encoding.** 481 of 544 B are zeros — ABI offsets and length words
+   wrapping ~63 B of real information. A packed encoding cuts calldata several-fold,
+   helps under BOTH cost models, and gives up nothing on security. Start here.
+2. **Merkle-proof allowlist.** Root in the config, leaf+proof in calldata. Modelled
+   at ~6,768 vs 9,792 gas per tx for 50 recipients (~3,024 saved), and the gap
+   widens as the list grows — O(log n) vs O(n). Worth it above ~20 recipients;
+   below that the fixed proof overhead eats the gain.
+3. **Fewer hops.** ~44k of the overhead is the account→manager→policy→account
+   chain. Can one contract be both manager and policy? Must the trusted-executor
+   callback be a separate hop? Biggest single line item, least explored.
+4. **Stored-config manager.** ONLY worth building if the Base Sepolia L1-fee
+   measurement shows the ratio above ~12x. Deprioritised until then.
 
 Deliverable: a measured comparison table (gas + calldata, cold and steady-state)
 vs the reference, plus the security review of what each shortcut gives up.
@@ -285,7 +306,7 @@ Needs a foundry project (`foundry.toml` exists, `contracts/` does not yet).
 Prereq: re-measure the reference on Base Sepolia for realistic L1 data fees —
 Vibenet's aren't meaningful, and on an OP-stack chain the L1 fee likely dominates.
 
-### A8. Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
+### A9. Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
 this has to be assessed for both upgrading an EOA to 8130 vs creating a new one with 2 signers.
 Mark each vector mitigated / partial / not-addressed across the three shapes:
 - **Raw-key re-delegation** — the address's secp256k1 key signs a fresh type-4
