@@ -121,64 +121,31 @@ the gotcha that a plain `sender` key with no policy can STILL reconfigure the
 account (config rights ride on admin OR sender-without-policy). Deliverable: a
 scope → capability table. Feeds A8 and dapp guidance.
 
-### A6. Policy construction + session keys — A6.1/A6.2/A6.4 DONE
-
-Session keys are a restricted actor whose every call is forced through a policy
-manager. Setup deploys NOTHING: `PolicyManager` + `SessionPolicy` are already on
-chain, and authorizing is ONE signed change carrying TWO actors — the manager as a
-`trustedExecutor` (scope SENDER, proves itself by `msg.sender`, not a signature)
-and the key itself (scope POLICY, + policy). Scripts:
-`a6-1-four-diff-policies-on-one-account.ts`, `a6-1-actor-lookup.ts`,
-`a6-1-who-pays-and-nonces.ts`, `a6-1-nonce-channels-and-signers.ts`,
-`a6-2-sponsorship-and-griefing.ts`, `account-dump.ts`,
-`policy-gas-model.ts`.
-
-**A6.1 — Wire format & scopes — DONE.**
-- The account stores only `policyData = manager(20) || commitment(32)` (52 B);
-  the rule set is NEVER on chain, only its hash. Full actor record is 32 B
-  (`authenticator||scope||expiry||reserved`), 84 B with a policy.
-- viem's offline `commitmentOf` == the deployed manager's, byte-for-byte.
-  `salt` gives identical rules a distinct identity (and a separate budget).
-- **Scope: only `SELF_PAYER` decides accept vs reject.** `policy|nonce` (what the
-  skill file recommends) CANNOT send self-paid — but it isn't broken, it's
-  *sponsored-only*. `SENDER` is silently redundant; `NONCE` only picks ordered vs
-  nonce-free. `policyType` is vestigial — presence is the `SCOPE_POLICY` bit.
-- **`actorId` = the ACTOR's own address**, left-aligned (so k1 actors leak the
-  signer address — feeds A7). Config is keyed `(account, actorId)` in
-  AccountConfiguration.
-- **No enumeration**: nothing lists an account's actors. But both event topics are
-  indexed, so account→actors, actor→accounts, and a full changelog all reconstruct
-  from `ActorAuthorized`/`ActorRevoked` logs.
-- **The account pays for everything** — its own `account.change` included. The
-  signing key is never the sender and never pays. `nonceKey` is a CHANNEL id, not
-  a nonce; channels are independent (apparent cross-talk was stale RPC reads).
-
-**A6.2 — DeFi policy + griefing — DONE.** ≤100 USDV/week, `transfer`-only on USDV,
-one allowlisted recipient, 7-day expiry.
-- **Enforcement holds.** Wrong recipient / wrong selector / over-limit / bypassing
-  the manager all mine `status 0x0`, move nothing, and consume no budget. Three
-  independent layers: protocol forces the target to the manager, manager checks the
-  rules hash to the signed commitment, policy evaluates the action.
-- **Sponsored griefing is real**: a doomed sponsored call still mines and the PAYER
-  pays (0.000129 ETH; account 0). Policy is checked after the payer commits.
-- Footguns: spend is keyed by COMMITMENT so two keys sharing rules share one
-  budget; the window is TUMBLING, so 100/week permits ~200 across a boundary.
-
-**A6.4 — Gas economics — DONE, and it vindicates the design.** A session key costs
-~53k extra gas steady-state (93,580 vs 40,619) plus 1,124 B calldata vs 68.
-Decomposed: 5,916 calldata + 17,608 one-time cold SSTORE + ~44k call chain.
-We modelled the obvious fix and it LOSES: storing the rules costs 35,700 gas/tx
-(17 cold SLOADs @2,100/word) vs 2,932 to re-send them — recurring, so it never
-pays back. Still open: 481 of 544 config bytes are ABI padding, a merkle root
-would make big allowlists O(log n), and on an L2 the L1 data fee could flip the
-trade above ~12x. (Earlier "break-even at ~57 txs" was wrong — it compared a
-one-time cost against a recurring one.)
-
-Also settled here: the **failure taxonomy** — rejected-at-validation (throws, no
-receipt, no gas) vs mined-`0x0` (reverted, gas spent) vs mined-`0x1`-but-lying
-(A3 phases; account changes apply independently of status) vs silently dropped (a
-Vibenet bug that imitates the first). `receipt.status` alone is never sufficient.
-Feeds B2 #8.
+### A6. Policy construction + session keys — DONE except A6.3
+A session key is a restricted actor whose every call is forced through a policy
+manager. Deploys NOTHING (`PolicyManager` + `SessionPolicy` are already on chain);
+authorizing is ONE signed change with TWO actors — the manager as a
+`trustedExecutor` (SENDER, proves itself by `msg.sender` not a signature) and the
+key itself (POLICY + policy). Scripts: `a6-1-*`,
+`a6-2-sponsorship-and-griefing.ts`, `account-dump.ts`, `policy-gas-model.ts`.
+- **Rules are never stored.** The account keeps `manager(20)||commitment(32)` =
+  52 B; the full rule set rides in calldata every tx and is re-hashed. `salt`
+  splits identical rules into distinct budgets.
+- **Only `SELF_PAYER` decides if a key can send self-paid.** `policy|nonce` (the
+  skill file's advice) can't — but it isn't broken, it's *sponsored-only*.
+  `SENDER` is redundant; `NONCE` only picks ordered vs nonce-free.
+- **Enforcement holds** — wrong recipient/selector/over-limit/manager-bypass all
+  mine `status 0x0`, move nothing, consume no budget. But scope is checked at
+  validation (free) and policy only at execution (gas spent), so a doomed
+  SPONSORED call still bills the payer. Footguns: spend is keyed by COMMITMENT
+  (shared rules = shared budget); the window is TUMBLING, not rolling.
+- **Gas ~53k extra/tx**, and storing the rules instead would be strictly worse
+  (35,700 of cold SLOADs vs 2,932 of calldata, both recurring) — design is sound.
+- `actorId` = the actor's own address, so k1 actors leak the signer (feeds A7).
+  Nothing lists an account's actors, but indexed events reconstruct
+  account→actors, actor→accounts, and a full changelog. The ACCOUNT pays for
+  everything, its own config changes included. Failure taxonomy (validation-drop
+  vs revert vs Vibenet's silent drop) feeds B2 #8.
 
 **A6.3 — Recovery (design/paper, fully unblocked).** No native social recovery.
 Building blocks: guardian actor + `lockCall`/`initiateUnlockCall` (unlockDelay ≥ 1).
