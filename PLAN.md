@@ -140,7 +140,9 @@ Building blocks: guardian actor + `lockCall`/`initiateUnlockCall` (unlockDelay �
 The dilemma to write up: a guardian able to authorize a new admin (= config change;
 per A5 that means admin or SENDER-without-policy) can also TAKE the account — the
 timelock is a challenge window, not a fix. Compare vs Safe recovery modules; note
-per A2 it's all moot on an upgraded EOA (permanent 7702 root).
+per A2 it's all moot on an upgraded EOA (permanent 7702 root). The only actual system contract is the keystore (account configuration renamed). Otherwise everything can be written / extended. 
+
+Note that on the 8130 txn path that only the canonical authenticator set is accepted, but you can use other authenticators in the EVM for recovery if you'd like and add them to your account (ie zk email recovery or something).
 
 ### A7. Config privacy — can the controlling signer be hidden?
 On-chain, each actor exposes only `actorId` (32 bytes) + `authenticator` + scope
@@ -154,6 +156,9 @@ recoverable from public config?
   until it first signs.
 - Test both a fresh `newSmartAccount8130` and an upgraded EOA. Deliverable: what
   leaks per authenticator type; whether "key-holder anonymity" is achievable at all.
+Remember that policymanager, session manager and other contracts - you can deploy! The only actual system contract is the keystore (account configuration renamed). Otherwise everything can be written / extended. 
+
+Note that on the 8130 txn path that only the canonical authenticator set is accepted, but you can use other authenticators in the EVM for recovery if you'd like and add them to your account (ie zk email recovery or something).
 
 ### A8. Attack-surface synthesis (plain 7702 vs upgraded-EOA vs fresh 8130)
 this has to be assessed for both upgrading an EOA to 8130 vs creating a new one with 2 signers.

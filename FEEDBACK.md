@@ -4,6 +4,20 @@ Running log, appended as findings happen (setup friction counts as a finding).
 Environment: Vibenet (chain id 84538453), viem fork `chunter-cb/viem#feat/eip-8130`,
 npm + node v24, macOS.
 
+# Protocol Feedback
+* Feels like minimal extension of 7702 with an enshrined smart account
+* Still insane that almost none of the contracts are system contracts and I can configure as I feel like it
+* Audit logs of accounts are good
+* Beauitful gas design (adding any number of keys doesn't add any gas overhead). Policies add a fixed gas overhead per tx. 
+* M-of-N multisigs are not possible but 1-of-N are.
+* I wouldn't upgrade my own EOA to 8130 feels unsafe (the key rotation/revocation isn't real), but would create a brand new 8130 account
+* tx.receipt() doesn't work for account changes (account change part of the tx and normal tx have independent success)
+* Scopes, policies takes a bit time to understand but is very powerful!
+* Privacy: TBD
+
+
+# Engineering Feedback
+
 ---
 
 ## Setup friction
@@ -18,6 +32,8 @@ Doing `newSmartAccount8130()` create+batch failed with
 `transaction type not supported`. In reality, was an *expired* transaction.
   - This tx was by default nonce-free. But the default nonce-free expiry window is 10s
   - Somehow Vibenet was running ~60s ahead of my machine clock (based on the chain head), so a tx signed with `expiry = localNow + 10s` was already-expired.
+
+- **`transaction type not supported` has THREE distinct root causes.** (1) expired nonce-free tx, (2) too many actor changes in one config change, (3) the SENDING actor's authenticator isn't in the canonical set. A better error type for each would be better
 
 ## When Upgrading a bare EOA to 8130 (A1): footguns
 - **`receipt.status: 0x0` hides an account-change that actually applied.** In
@@ -37,6 +53,7 @@ Doing `newSmartAccount8130()` create+batch failed with
 - **param difference: `calls` shape differs between `sendCalls8130` and `estimateGas8130`** -  `sendCalls8130` accepts a flat `AaCall[]` OR a nested `AaCalls` (phases) and normalizes via `toPhases`. `estimateGas8130` accepts nested-only. Fix: normalize in both, or reject flat in both.
 - **`receipt.status` doesn't show account changes status** or partial call-phase status (would say failed even if first n phases pass)
 - **Account-change failure = whole tx rejected, not a silent no-op.**  Skill says *"a skipped authorize can still report status: success … sequence correctness is the usual silent-no-op cause."* But an 8130 tx with BOTH accountChanges + calls, where the accountChanges are designed to fail (stale sequence, wrong actorId, revoking the key I'm signing with), **throws at send** (`EIP-8130 validation failed: …`) — rejected at validation, never mined, no receipt, and the calls skip. Loud validation failure, not a silent skip; never even reaches a `status` (0x0 is the calls-revert case, not this).
+- **viem makes you fetch the config `sequence` by hand** but nonces are auto generated. Default it and let callers override for the offline / multichain (`chainId 0`) case.
 
 ## Session Keys stuff + policies (a6)
 * Skill file says  `policy|nonce` is enough for session key to work but we get `actor scope insufficient`. Need to add `selfPayer` scope too. 
